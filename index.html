@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en-IN">
+  <head>
+    <meta charset="UTF-8" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta
+      name="description"
+      content="LeaveDesk - office leave management. Apply for leave, approve requests, track balances and plan around holidays."
+    />
+    <meta name="theme-color" content="#4f46e5" />
+    <title>LeaveDesk</title>
+    <script>
+      // Apply the saved (or system) theme before first paint so there is no light flash in dark mode.
+      (function () {
+        try {
+          var stored = localStorage.getItem('leavedesk:theme');
+          var dark = stored ? stored === 'dark' : window.matchMedia('(prefers-color-scheme: dark)').matches;
+          var root = document.documentElement;
+          if (dark) root.classList.add('dark');
+          root.style.colorScheme = dark ? 'dark' : 'light';
+        } catch (e) {
+          /* storage blocked: fall back to light */
+        }
+      })();
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <noscript>LeaveDesk needs JavaScript to run.</noscript>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

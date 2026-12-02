@@ -1,0 +1,295 @@
+@import 'tailwindcss';
+@import '@fontsource-variable/inter';
+
+/* Dark mode follows the `.dark` class on <html>, set before first paint by index.html. */
+@custom-variant dark (&:where(.dark, .dark *));
+
+/*
+ * Design tokens. Every text/background pair below was checked for WCAG AA (4.5:1) in both
+ * themes: ink-subtle on surface-3 is the weakest pair at 4.72:1 (light) and 4.84:1 (dark).
+ * `static` keeps every token emitted, because base styles and the dark overrides use them directly.
+ */
+@theme static {
+  --font-sans: 'Inter Variable', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial,
+    sans-serif;
+
+  --color-canvas: #f5f6fa;
+  --color-surface: #ffffff;
+  --color-surface-2: #f1f3f8;
+  --color-surface-3: #e6e9f1;
+  --color-line: #e2e6ee;
+  --color-line-strong: #c9d0dc;
+  --color-ink: #0f172a;
+  --color-ink-muted: #475569;
+  --color-ink-subtle: #5b677a;
+
+  --color-brand-50: #eef2ff;
+  --color-brand-100: #e0e7ff;
+  --color-brand-200: #c7d2fe;
+  --color-brand-300: #a5b4fc;
+  --color-brand-400: #818cf8;
+  --color-brand-500: #6366f1;
+  --color-brand-600: #4f46e5;
+  --color-brand-700: #4338ca;
+  --color-brand-800: #3730a3;
+  --color-brand-900: #312e81;
+  --color-brand-950: #1e1b4b;
+
+  --shadow-card: 0 1px 2px rgb(15 23 42 / 0.04), 0 1px 3px rgb(15 23 42 / 0.06);
+  --shadow-card-hover: 0 4px 12px -2px rgb(15 23 42 / 0.08), 0 2px 4px -2px rgb(15 23 42 / 0.06);
+  --shadow-pop: 0 18px 40px -12px rgb(15 23 42 / 0.28), 0 6px 14px -6px rgb(15 23 42 / 0.12);
+
+  --animate-fade-in: ld-fade-in 0.2s ease-out both;
+  --animate-rise-in: ld-rise-in 0.24s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+.dark {
+  --color-canvas: #0b1120;
+  --color-surface: #121a2c;
+  --color-surface-2: #18223a;
+  --color-surface-3: #222d48;
+  --color-line: #253150;
+  --color-line-strong: #354364;
+  --color-ink: #e6e9f2;
+  --color-ink-muted: #a9b2c6;
+  --color-ink-subtle: #8f9ab3;
+
+  --shadow-card: 0 1px 2px rgb(0 0 0 / 0.35), 0 0 0 1px rgb(255 255 255 / 0.02);
+  --shadow-card-hover: 0 6px 16px -4px rgb(0 0 0 / 0.5), 0 0 0 1px rgb(255 255 255 / 0.03);
+  --shadow-pop: 0 20px 44px -12px rgb(0 0 0 / 0.65), 0 0 0 1px rgb(255 255 255 / 0.04);
+}
+
+@layer base {
+  html {
+    -webkit-text-size-adjust: 100%;
+    text-rendering: optimizeLegibility;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    scrollbar-gutter: stable;
+    /* Keep focused or scrolled-to elements clear of the sticky 4rem header, so keyboard focus is never
+       hidden behind it (WCAG 2.4.11 Focus Not Obscured). */
+    scroll-padding-top: 5rem;
+  }
+
+  /* Below md the fixed bottom nav (4rem plus the safe area) covers the end of the viewport too. */
+  @media (width < 48rem) {
+    html {
+      scroll-padding-bottom: calc(5rem + env(safe-area-inset-bottom));
+    }
+  }
+
+  body {
+    background-color: var(--color-canvas);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    font-feature-settings: 'cv11', 'ss01';
+    min-height: 100dvh;
+  }
+
+  /* One consistent, high-contrast focus ring for every keyboard-focusable element. */
+  :focus-visible {
+    outline: 2px solid var(--color-brand-500);
+    outline-offset: 2px;
+  }
+
+  .dark :focus-visible {
+    outline-color: var(--color-brand-300);
+  }
+
+  ::selection {
+    background-color: var(--color-brand-200);
+    color: var(--color-brand-950);
+  }
+
+  /* Native date inputs follow the theme. */
+  input[type='date'] {
+    color-scheme: light;
+  }
+  .dark input[type='date'] {
+    color-scheme: dark;
+  }
+
+  /* Lock page scroll while any modal or drawer is open. */
+  html:has(dialog[open]) {
+    overflow: hidden;
+  }
+
+  [hidden] {
+    display: none !important;
+  }
+
+  /* Theme changes apply instantly instead of animating every coloured element at once. */
+  [data-theme-switching] *,
+  [data-theme-switching] *::before,
+  [data-theme-switching] *::after {
+    transition: none !important;
+  }
+}
+
+@layer components {
+  .tabular {
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* ----- Native <dialog> modal and drawer, animated in both directions where supported ----- */
+  .ld-dialog {
+    padding: 0;
+    border: 0;
+    color: var(--color-ink);
+    background: transparent;
+    max-width: 100vw;
+    max-height: 100dvh;
+    overflow: visible;
+    opacity: 0;
+    transition:
+      opacity 0.18s ease,
+      transform 0.22s cubic-bezier(0.2, 0.8, 0.2, 1),
+      overlay 0.22s allow-discrete,
+      display 0.22s allow-discrete;
+  }
+
+  .ld-dialog[open] {
+    opacity: 1;
+  }
+
+  .ld-dialog::backdrop {
+    background-color: rgb(15 23 42 / 0);
+    transition:
+      background-color 0.22s ease,
+      overlay 0.22s allow-discrete,
+      display 0.22s allow-discrete;
+  }
+
+  .ld-dialog[open]::backdrop {
+    background-color: rgb(15 23 42 / 0.5);
+    backdrop-filter: blur(2px);
+  }
+
+  .dark .ld-dialog[open]::backdrop {
+    background-color: rgb(2 6 23 / 0.7);
+  }
+
+  .ld-modal {
+    margin: auto;
+    width: min(100vw - 2rem, var(--ld-modal-width, 32rem));
+    transform: translateY(10px) scale(0.98);
+  }
+
+  .ld-modal[open] {
+    transform: none;
+  }
+
+  .ld-drawer {
+    margin: 0 0 0 auto;
+    inset-block: 0;
+    height: 100dvh;
+    width: min(100vw, var(--ld-drawer-width, 30rem));
+    transform: translateX(100%);
+  }
+
+  .ld-drawer[open] {
+    transform: none;
+  }
+
+  @starting-style {
+    .ld-dialog[open] {
+      opacity: 0;
+    }
+    .ld-modal[open] {
+      transform: translateY(10px) scale(0.98);
+    }
+    .ld-drawer[open] {
+      transform: translateX(100%);
+    }
+    .ld-dialog[open]::backdrop {
+      background-color: rgb(15 23 42 / 0);
+    }
+  }
+
+  /* ----- Loading skeleton ----- */
+  .ld-skeleton {
+    background: linear-gradient(
+      90deg,
+      var(--color-surface-2) 25%,
+      var(--color-surface-3) 37%,
+      var(--color-surface-2) 63%
+    );
+    background-size: 400% 100%;
+    animation: ld-shimmer 1.4s ease infinite;
+  }
+
+  /* Pending (tentative) leave in calendars: diagonal hatching over the leave-type tint. */
+  .ld-tentative {
+    background-image: repeating-linear-gradient(
+      135deg,
+      transparent 0 6px,
+      rgb(255 255 255 / 0.6) 6px 9px
+    );
+  }
+
+  .dark .ld-tentative {
+    background-image: repeating-linear-gradient(135deg, transparent 0 6px, rgb(2 6 23 / 0.35) 6px 9px);
+  }
+
+  /* Thin, theme-aware scrollbars for inner scroll areas. Also a containing block: Tailwind's sr-only text
+     is position:absolute, so without one it is placed against <body> and can widen the whole page when it
+     sits in content scrolled sideways (week tables on phones), even though it is invisible. */
+  .ld-scroll {
+    position: relative;
+    scrollbar-width: thin;
+    scrollbar-color: var(--color-line-strong) transparent;
+  }
+
+  /* Progress ring arc animates when its value changes. */
+  .ld-ring-arc {
+    transition: stroke-dashoffset 0.8s cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+
+  /* Recharts: keep the chart's own keyboard focus outline inside the card. */
+  .recharts-wrapper:focus-visible,
+  .recharts-surface:focus-visible {
+    outline: 2px solid var(--color-brand-500);
+    outline-offset: 2px;
+    border-radius: 6px;
+  }
+}
+
+@keyframes ld-shimmer {
+  0% {
+    background-position: 100% 50%;
+  }
+  100% {
+    background-position: 0 50%;
+  }
+}
+
+@keyframes ld-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes ld-rise-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
