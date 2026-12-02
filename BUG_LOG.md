@@ -48,6 +48,7 @@ this file, so the evidence there is only what those notes recorded.
 | B-29 | App bug | Manager dashboard | "3 requests with a team clash" while Approvals said 4 | Fixed |
 | B-30 | App bug | Week calendar, Manager dashboard | "1 person-days" | Fixed |
 | B-31 | Test bug | Screenshots | The HR donut was captured part-way through its animation | Fixed |
+| B-32 | App bug (build) | CSS build | Tailwind read class names from the docs, so local and Vercel builds differed | Fixed |
 
 State after the accessibility pass (B-01 to B-26):
 
@@ -380,6 +381,35 @@ Results after B-27 to B-31:
 - e2e: 133/133.
 - a11y: 96 page audits with 0 violations of any impact, and 102/102 checks.
 - Screenshots: 56 saved, no console errors.
+
+---
+
+## Deploy check (B-32)
+
+### B-32 Local and Vercel builds produced different CSS
+
+- **Found by:** comparing the live site with a local build of the same commit after the first Vercel
+  deploy. The main script and stylesheet had different file names.
+- **Evidence:**
+  - The JavaScript differed only in the chunk hashes it references: identical once the hashes are
+    masked, and the same size (411,181 characters).
+  - The stylesheet differed: 85,188 characters live against 85,939 local. The local one had 10 extra
+    rules: `invisible`, `container`, `contents`, `text-brand-200`, `ring`, `md:opacity-60`,
+    `md:group-focus-within:opacity-100`, `md:group-hover:opacity-100`, `dark:bg-emerald-600` and
+    `dark:bg-red-500`. The app's source uses none of them as classes.
+- **Cause:** Tailwind 4 detects classes by scanning every text file in the project that git does not
+  ignore. That includes `README.md` and `BUG_LOG.md`, which quote old class names such as
+  `dark:bg-red-500` (B-02) and `md:opacity-60` (B-04). Those files are left out of the Vercel upload by
+  `.vercelignore`, so the two builds saw different files. No page changed; the extra rules were dead
+  weight, but a build should not depend on documentation.
+- **Fix:** `src/index.css`. Classes now come only from the app: `@import 'tailwindcss' source(none)`
+  plus `@source '../index.html'` and `@source '.'` (the `src` folder).
+- **Verified:**
+  - The local stylesheet now has no class the live one lacks.
+  - The live one has a single extra class, `filter`, read from the word "filter" in the README. The
+    new deploy drops it.
+  - `npm run test:all` passes: lint, typecheck, 43 unit tests, build, e2e 133/133, a11y 102/102 with 0
+    violations.
 
 ---
 

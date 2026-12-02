@@ -1,4 +1,9 @@
-@import 'tailwindcss';
+/* Generate classes from the app source only. Automatic detection also read class names quoted in
+   README.md and BUG_LOG.md, so a local build shipped 10 unused rules (e.g. dark:bg-red-500) that the
+   Vercel build, which does not upload those files, did not: the two builds differed. */
+@import 'tailwindcss' source(none);
+@source '../index.html';
+@source '.';
 @import '@fontsource-variable/inter';
 
 /* Dark mode follows the `.dark` class on <html>, set before first paint by index.html. */
