@@ -3,6 +3,10 @@
 // identical on every run. Any console error or uncaught exception fails the run.
 //
 //   npm run build && npm run test:e2e
+//   BASE_URL=https://leavedesk-mu.vercel.app npm run test:e2e   (the same checks against a deployed site)
+//
+// Every check runs in a fresh browser profile, and the demo data lives in that profile's localStorage,
+// so a run against a deployed site changes nothing for real visitors.
 
 import puppeteer from 'puppeteer-core';
 import { createReporter, findChrome, pinClock, sleep, startServer } from './lib/harness.mjs';
@@ -127,7 +131,10 @@ async function main() {
     console.error('Chrome not found. Set CHROME_PATH to a Chrome/Chromium binary.');
     process.exit(1);
   }
-  const { server, base } = await startServer(4329);
+  // With BASE_URL set, test that site instead of serving the local dist/ folder.
+  const remote = process.env.BASE_URL?.replace(/\/+$/, '');
+  const { server, base } = remote ? { server: null, base: remote } : await startServer(4329);
+  if (remote) console.log(`Testing the deployed site at ${base}`);
   const browser = await puppeteer.launch({ executablePath: chrome, headless: true, args: ['--no-sandbox'] });
 
   try {
@@ -685,7 +692,7 @@ async function main() {
     await broken.context.close();
   } finally {
     await browser.close();
-    server.close();
+    server?.close();
   }
 
   r.check('no console errors or uncaught exceptions', consoleErrors.length === 0, consoleErrors.slice(0, 5).join(' | '));

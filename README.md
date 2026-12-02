@@ -8,6 +8,9 @@ services layer, so a real API can be plugged in without touching the pages.
 The sample company is the fictional **Brightline Technologies Pvt. Ltd.**, Bengaluru, with 18 employees in
 5 teams, more than 100 leave records and the 2025–2027 Government of India holiday lists.
 
+**Live demo:** https://leavedesk-mu.vercel.app (Vercel Hobby plan, static site). Pick a role on the sign-in
+screen; no account or password is needed.
+
 > **Demo data only.** LeaveDesk runs entirely in your browser. There is no server, database or account:
 > the demo data is created on first visit and saved in your browser's `localStorage`, so each visitor
 > (and each browser) has their own copy. Nothing you enter leaves your device. See
@@ -63,6 +66,11 @@ of the upload.
 
 Import the repository in Vercel (or run `vercel --prod` in this folder) with no environment variables.
 The Hobby (free) plan is enough, because the site is static and has no server functions.
+
+The live demo is the Vercel project `leavedesk`, connected to this repository's `main` branch, so a push
+to `main` deploys again. The public address is https://leavedesk-mu.vercel.app. The longer
+per-deployment addresses Vercel also creates ask for a Vercel login (Vercel's standard deployment
+protection); the public address does not.
 
 ## Features
 
@@ -280,6 +288,18 @@ npm run test:a11y    # axe-core on 24 pages and open states × light/dark × des
 npm run test:all     # all of the above in order
 npm run screenshots  # 56 images in docs/screenshots (14 pages × desktop/phone × light/dark)
 ```
+
+Against the deployed site:
+
+```bash
+BASE_URL=https://leavedesk-mu.vercel.app npm run test:e2e    # the same 133 checks, live
+BASE_URL=https://leavedesk-mu.vercel.app npm run test:live   # smoke check at today's real date
+```
+
+The live smoke check uses the real clock. It signs in with each role card, reloads deep links, then
+applies for leave as the Employee and approves it as the Manager. Both live runs use fresh browser
+profiles, and the demo data lives in each profile's `localStorage`, so they change nothing for other
+visitors.
 
 `npm run screenshots -- --quick` takes desktop light only, and `--only=<name>` limits it to matching
 pages. `npm run test:a11y -- --only=<name>` does the same for the audit.
