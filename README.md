@@ -20,7 +20,8 @@ screen; no account or password is needed.
 
 ## Run it
 
-You need Node.js 20.19 or newer.
+You need Node.js 22.12 or newer on the 22, 24 or 26 line (the range the build and test tools support).
+`package.json` pins that range, so Vercel builds on Node 26 and won't move to a new major on its own.
 
 ```bash
 git clone https://github.com/DIVYAPRIYADHARSHINI-GIT/leavedesk.git

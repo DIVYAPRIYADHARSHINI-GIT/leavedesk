@@ -5,7 +5,7 @@
   "description": "LeaveDesk - office leave management system. Frontend-only React + Vite + Tailwind demo with a pluggable services layer.",
   "type": "module",
   "engines": {
-    "node": ">=20.19"
+    "node": "^22.12.0 || ^24.0.0 || ^26.0.0"
   },
   "scripts": {
     "dev": "vite",
