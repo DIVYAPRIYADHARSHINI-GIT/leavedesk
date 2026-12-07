@@ -15,6 +15,7 @@ import { ThemeToggle } from './ThemeToggle';
 import { Logo } from '../brand/Logo';
 import { ProfileDrawer } from './ProfileDrawer';
 import { navFor } from './navigation';
+import { SharedDemoBanner } from './SharedDemoNotice';
 
 function usePendingApprovals(role: string): number {
   const enabled = role === 'manager' || role === 'hr';
@@ -92,6 +93,7 @@ export function AppLayout() {
               <ProfileMenu onOpenProfile={() => setProfileOpen(true)} />
             </div>
           </header>
+          <SharedDemoBanner />
           <main
             id="main"
             ref={mainRef}

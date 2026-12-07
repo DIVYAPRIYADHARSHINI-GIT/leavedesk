@@ -28,7 +28,8 @@ export interface MockStorage {
   onExternalChange(listener: () => void): () => void;
 }
 
-function isMockDb(value: unknown): value is MockDb {
+/** True when `value` is demo data of the current schema version (used by the browser and the server). */
+export function isMockDb(value: unknown): value is MockDb {
   if (!value || typeof value !== 'object') return false;
   const db = value as Partial<MockDb>;
   return (

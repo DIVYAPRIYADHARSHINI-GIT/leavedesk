@@ -18,6 +18,7 @@ import {
 import type { HalfDaySession, LeaveAttachment, LeaveTypeId } from '../types';
 import { LEAVE_TYPES } from '../types';
 import { api, errorMessage, isApiError } from '../services';
+import { SHARED_ATTACHMENT_HINT, SHARED_FIELD_HINT } from '../components/layout/SharedDemoNotice';
 import { useApi, useMutation } from '../hooks/useApi';
 import { useDocumentTitle } from '../hooks/useDocumentTitle';
 import { useSession } from '../context/AuthContext';
@@ -345,7 +346,7 @@ export function ApplyLeavePage() {
                 label="Reason"
                 required
                 error={visible('reason')}
-                hint="Your manager and HR can see this."
+                hint={api.shared ? SHARED_FIELD_HINT : 'Your manager and HR can see this.'}
                 labelAction={
                   <span className={cx('text-xs tabular', reasonLength > REASON_MAX ? 'font-semibold text-red-700 dark:text-red-300' : 'text-ink-subtle')} aria-live="polite">
                     {reasonLength}/{REASON_MAX}
@@ -402,7 +403,9 @@ export function ApplyLeavePage() {
                   <span className="text-sm font-medium text-ink">
                     <span className="text-brand-700 dark:text-brand-300">Choose a file</span> or drag it here
                   </span>
-                  <span className="text-xs text-ink-muted">PDF, PNG or JPG up to 5 MB, e.g. a medical certificate</span>
+                  <span className="text-xs text-ink-muted" data-testid="attachment-hint">
+                    {api.shared ? SHARED_ATTACHMENT_HINT : 'PDF, PNG or JPG up to 5 MB, e.g. a medical certificate'}
+                  </span>
                   <input
                     ref={fileRef}
                     type="file"

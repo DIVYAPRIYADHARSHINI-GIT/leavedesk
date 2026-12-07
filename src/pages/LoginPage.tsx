@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Navigate, useLocation, useNavigate } from 'react-router';
-import { ArrowRight, CalendarCheck, ChartColumn, Info, ShieldCheck, User, Users } from 'lucide-react';
+import { ArrowRight, CalendarCheck, ChartColumn, CircleCheck, Info, ShieldCheck, User, Users } from 'lucide-react';
 import type { Role } from '../types';
 import { useAuth } from '../context/AuthContext';
 import { useApi } from '../hooks/useApi';
@@ -14,6 +14,10 @@ import { Avatar } from '../components/ui/Avatar';
 import { Badge } from '../components/ui/Badge';
 import { Skeleton } from '../components/ui/Skeleton';
 import { ThemeToggle } from '../components/layout/ThemeToggle';
+import { SharedDemoNotice } from '../components/layout/SharedDemoNotice';
+import { EmailVerification } from '../components/auth/EmailVerification';
+import { Button } from '../components/ui/Button';
+import { ErrorState } from '../components/ui/ErrorState';
 import { useToast } from '../components/ui/Toast';
 
 const ROLE_ICON: Record<Role, typeof User> = { employee: User, manager: Users, hr: ShieldCheck };
@@ -66,20 +70,15 @@ function HeroArt() {
   );
 }
 
-export function LoginPage() {
-  useDocumentTitle('Sign in');
-  const { status, signIn } = useAuth();
+/** The three demo role cards. On the shared demo they appear once the work email is confirmed. */
+function RoleList({ className }: { className?: string }) {
+  const { signIn } = useAuth();
   const toast = useToast();
   const navigate = useNavigate();
   const location = useLocation();
   const accounts = useApi(() => api.auth.listDemoAccounts(), []);
   const [busy, setBusy] = useState<Role | null>(null);
   const lastRole = preferences.lastRole();
-
-  if (status === 'signedIn') {
-    const from = (location.state as { from?: string } | null)?.from;
-    return <Navigate to={from && from !== '/login' ? from : '/dashboard'} replace />;
-  }
 
   const enter = async (role: Role) => {
     setBusy(role);
@@ -92,6 +91,77 @@ export function LoginPage() {
       setBusy(null);
     }
   };
+
+  return (
+    <div className={cx('space-y-3', className)} role="list" aria-label="Demo roles">
+      {!accounts.initialLoading && !accounts.data ? (
+        <div role="listitem">
+          <ErrorState error={accounts.error} onRetry={accounts.reload} title="Couldn't load the demo accounts" />
+        </div>
+      ) : accounts.initialLoading
+        ? [0, 1, 2].map((i) => (
+            <div key={i} className="flex items-center gap-4 rounded-2xl border border-line bg-surface p-4" role="listitem">
+              <Skeleton className="size-12 rounded-full" />
+              <div className="flex-1 space-y-2">
+                <Skeleton className="h-4 w-1/3" />
+                <Skeleton className="h-3 w-2/3" />
+              </div>
+            </div>
+          ))
+        : (accounts.data ?? []).map((account) => {
+            const Icon = ROLE_ICON[account.role];
+            return (
+              <div role="listitem" key={account.role}>
+                <button
+                  type="button"
+                  onClick={() => enter(account.role)}
+                  disabled={busy !== null}
+                  className={cx(
+                    'group flex w-full items-center gap-4 rounded-2xl border bg-surface p-4 text-left shadow-card transition-all duration-200 hover:-translate-y-0.5 hover:border-brand-400 hover:shadow-card-hover disabled:opacity-70 disabled:hover:translate-y-0',
+                    busy === account.role ? 'border-brand-500 ring-3 ring-brand-500/20' : 'border-line',
+                  )}
+                  data-testid={`login-${account.role}`}
+                  aria-describedby={`role-${account.role}-description`}
+                >
+                  <span className="relative">
+                    <Avatar name={account.employee.name} id={account.employee.id} size="lg" />
+                    <span className="absolute -bottom-1 -right-1 grid size-6 place-items-center rounded-full bg-surface text-brand-700 shadow ring-1 ring-line dark:text-brand-300">
+                      <Icon className="size-3.5" aria-hidden="true" />
+                    </span>
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="flex flex-wrap items-center gap-2">
+                      <span className="text-base font-semibold text-ink">{ROLE_META[account.role].label}</span>
+                      {lastRole === account.role && <Badge tone="brand">Last used</Badge>}
+                    </span>
+                    <span className="mt-0.5 block text-sm text-ink-muted">
+                      {account.employee.name} · {account.employee.designation}
+                    </span>
+                    <span id={`role-${account.role}-description`} className="mt-1 block text-[13px] text-ink-subtle">
+                      {account.description}
+                    </span>
+                  </span>
+                  <ArrowRight
+                    className="size-5 shrink-0 text-ink-subtle transition-transform group-hover:translate-x-1 group-hover:text-brand-600 dark:group-hover:text-brand-300"
+                    aria-hidden="true"
+                  />
+                </button>
+              </div>
+            );
+          })}
+    </div>
+  );
+}
+
+export function LoginPage() {
+  useDocumentTitle('Sign in');
+  const { status, email, forgetEmail } = useAuth();
+  const location = useLocation();
+
+  if (status === 'signedIn') {
+    const from = (location.state as { from?: string } | null)?.from;
+    return <Navigate to={from && from !== '/login' ? from : '/dashboard'} replace />;
+  }
 
   return (
     <div className="grid min-h-dvh lg:grid-cols-[minmax(0,1fr)_minmax(0,1.05fr)]">
@@ -145,66 +215,39 @@ export function LoginPage() {
         <main id="main" className="mx-auto flex w-full max-w-lg flex-1 flex-col justify-center py-10">
           <h1 className="text-3xl font-semibold tracking-tight text-ink">Welcome to LeaveDesk</h1>
           <p className="mt-2 text-[15px] text-ink-muted">
-            This is a demo. Pick a role to sign in. You can switch roles at any time from the top bar.
+            {email === 'notNeeded'
+              ? 'This is a demo. Pick a role to sign in. You can switch roles at any time from the top bar.'
+              : 'This is a demo. Confirm your work email, then pick a role. You can switch roles at any time from the top bar.'}
           </p>
-          <div className="mt-8 space-y-3" role="list" aria-label="Demo roles">
-            {accounts.initialLoading
-              ? [0, 1, 2].map((i) => (
-                  <div key={i} className="flex items-center gap-4 rounded-2xl border border-line bg-surface p-4" role="listitem">
-                    <Skeleton className="size-12 rounded-full" />
-                    <div className="flex-1 space-y-2">
-                      <Skeleton className="h-4 w-1/3" />
-                      <Skeleton className="h-3 w-2/3" />
-                    </div>
-                  </div>
-                ))
-              : (accounts.data ?? []).map((account) => {
-                  const Icon = ROLE_ICON[account.role];
-                  return (
-                    <div role="listitem" key={account.role}>
-                      <button
-                        type="button"
-                        onClick={() => enter(account.role)}
-                        disabled={busy !== null}
-                        className={cx(
-                          'group flex w-full items-center gap-4 rounded-2xl border bg-surface p-4 text-left shadow-card transition-all duration-200 hover:-translate-y-0.5 hover:border-brand-400 hover:shadow-card-hover disabled:opacity-70 disabled:hover:translate-y-0',
-                          busy === account.role ? 'border-brand-500 ring-3 ring-brand-500/20' : 'border-line',
-                        )}
-                        data-testid={`login-${account.role}`}
-                        aria-describedby={`role-${account.role}-description`}
-                      >
-                        <span className="relative">
-                          <Avatar name={account.employee.name} id={account.employee.id} size="lg" />
-                          <span className="absolute -bottom-1 -right-1 grid size-6 place-items-center rounded-full bg-surface text-brand-700 shadow ring-1 ring-line dark:text-brand-300">
-                            <Icon className="size-3.5" aria-hidden="true" />
-                          </span>
-                        </span>
-                        <span className="min-w-0 flex-1">
-                          <span className="flex flex-wrap items-center gap-2">
-                            <span className="text-base font-semibold text-ink">{ROLE_META[account.role].label}</span>
-                            {lastRole === account.role && <Badge tone="brand">Last used</Badge>}
-                          </span>
-                          <span className="mt-0.5 block text-sm text-ink-muted">
-                            {account.employee.name} · {account.employee.designation}
-                          </span>
-                          <span id={`role-${account.role}-description`} className="mt-1 block text-[13px] text-ink-subtle">
-                            {account.description}
-                          </span>
-                        </span>
-                        <ArrowRight
-                          className="size-5 shrink-0 text-ink-subtle transition-transform group-hover:translate-x-1 group-hover:text-brand-600 dark:group-hover:text-brand-300"
-                          aria-hidden="true"
-                        />
-                      </button>
-                    </div>
-                  );
-                })}
-          </div>
+          <SharedDemoNotice className="mt-5" />
+          {email === 'unverified' ? (
+            // The shared demo: the roles are offered (and the server allows them) only after this check.
+            <EmailVerification />
+          ) : email === 'verified' ? (
+            <>
+              <div
+                className="mt-6 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-emerald-50 px-3.5 py-2.5 text-[13px] text-emerald-900 ring-1 ring-emerald-700/20 dark:bg-emerald-400/10 dark:text-emerald-100 dark:ring-emerald-300/25"
+                data-testid="email-confirmed"
+              >
+                <span className="flex items-center gap-2">
+                  <CircleCheck className="size-4 shrink-0 text-emerald-700 dark:text-emerald-300" aria-hidden="true" />
+                  Work email confirmed. Now pick a role.
+                </span>
+                <Button variant="ghost" size="sm" onClick={() => void forgetEmail()} data-testid="forget-email">
+                  Use a different email
+                </Button>
+              </div>
+              <RoleList className="mt-4" />
+            </>
+          ) : (
+            <RoleList className="mt-8" />
+          )}
           <p className="mt-8 flex items-start gap-2 rounded-xl bg-surface-2 p-3.5 text-[13px] text-ink-muted ring-1 ring-line">
             <Info className="mt-0.5 size-4 shrink-0 text-brand-600 dark:text-brand-300" aria-hidden="true" />
             <span>
-              Everything runs in your browser and is saved to this device only. Open a second tab to sign in as another
-              role and watch requests move between them.
+              {api.shared
+                ? 'The demo data is kept on the server and shared by everyone who signs in. Your sign-in lasts 12 hours in this browser. Open a second tab to sign in as another role and watch requests move between them.'
+                : 'Everything runs in your browser and is saved to this device only. Open a second tab to sign in as another role and watch requests move between them.'}
             </span>
           </p>
         </main>

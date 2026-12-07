@@ -1,6 +1,8 @@
-# The Vercel build needs only the app source and its config. Keep tests, screenshots and local output out of the upload.
+# The Vercel build needs only the app source, the server, the build script and their config. Keep tests,
+# screenshots and local output out of the upload.
 node_modules
 dist
+dist-shared
 docs
 scripts
 BUG_LOG.md
@@ -10,3 +12,4 @@ BUG_LOG.md
 !.env.example
 .vercel
 src/**/*.test.ts
+server/**/*.test.ts

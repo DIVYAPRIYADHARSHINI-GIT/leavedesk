@@ -1,20 +1,27 @@
 # LeaveDesk
 
 Office leave management with role-based dashboards, an approval workflow with team-clash warnings, a
-team calendar, Indian public holidays and HR reports. Frontend only: React + Vite + Tailwind CSS. It
-ships with realistic mock data that persists in your browser, and every data call goes through one
-services layer, so a real API can be plugged in without touching the pages.
+team calendar, Indian public holidays and HR reports. React + Vite + Tailwind CSS. Every data call goes
+through one services layer, which runs either on realistic sample data kept in your browser, or on a
+small API with a Postgres database (the live demo).
 
 The sample company is the fictional **Brightline Technologies Pvt. Ltd.**, Bengaluru, with 18 employees in
 5 teams, more than 100 leave records and the 2025–2027 Government of India holiday lists.
 
-**Live demo:** https://leavedesk-mu.vercel.app (Vercel Hobby plan, static site). Pick a role on the sign-in
-screen; no account or password is needed.
+**Live demo:** https://leavedesk-mu.vercel.app (Vercel Hobby plan, with a Supabase Postgres database on the
+free plan). Confirm your work email with a 6-digit code sent to it, then pick a role. There is no account
+or password.
 
-> **Demo data only.** LeaveDesk runs entirely in your browser. There is no server, database or account:
-> the demo data is created on first visit and saved in your browser's `localStorage`, so each visitor
-> (and each browser) has their own copy. Nothing you enter leaves your device. See
-> [Data and persistence](#data-and-persistence) and [Plugging in a backend](#plugging-in-a-backend).
+> **Shared demo data.** On the live demo, everyone who opens the site sees and can change the same
+> sample data, which is kept in a database and put back to the original sample company every day
+> (at midnight India time). Your work email is only used to send your sign-in code. Anywhere else,
+> don't enter real names, contact details, health information or any other real personal information.
+> The site says this on the sign-in screen and on every page.
+>
+> Run locally (`npm run dev`), LeaveDesk works entirely in your browser instead: no server or database,
+> no email step, and the data is saved in your browser's `localStorage`, so nothing leaves your device.
+> See [Data and persistence](#data-and-persistence), [The live demo's database](#the-live-demos-database)
+> and [Sign-in codes](#sign-in-codes-on-the-live-demo).
 
 ![Employee dashboard](docs/screenshots/employee-dashboard-desktop-light.png)
 
@@ -30,11 +37,13 @@ npm ci               # or: npm install
 npm run dev          # http://localhost:5173
 ```
 
-No environment variables are needed. Leaving `VITE_API_BASE_URL` unset keeps the built-in demo data.
+No environment variables are needed locally. Leaving `VITE_API_BASE_URL` unset keeps the built-in demo
+data in your browser.
 
 ### Demo logins
 
-There are no usernames or passwords. On the sign-in screen, click one of the three role cards:
+There are no usernames or passwords. On the sign-in screen, click one of the three role cards (on the
+live demo, after confirming your work email; see [Sign-in codes](#sign-in-codes-on-the-live-demo)):
 
 | Role | Signs in as | What you can do |
 |---|---|---|
@@ -43,15 +52,18 @@ There are no usernames or passwords. On the sign-in screen, click one of the thr
 | HR / Admin | Kavya Nair, HR Manager | All of the above company-wide, plus holiday editing, balances, leave policy and reports |
 
 Switch roles at any time from the role menu in the top bar. Each browser tab keeps its own role, so you
-can open two tabs, apply as the Employee in one and approve as the Manager in the other. The request,
-the notification and the badge counts update live in both.
+can open two tabs, apply as the Employee in one and approve as the Manager in the other. In the
+browser-only version the request, the notification and the badge counts update live in both; on the
+live demo the other tab shows them when you open a page (the bell and approvals badge also refresh
+every 30 seconds).
 
-To start over, open the profile menu (top right) and choose **Reset demo data**.
+To start over, open the profile menu (top right) and choose **Reset demo data**. (On the live demo the
+shared data resets itself every day instead, and the menu item is hidden.)
 
 ### Production build
 
 ```bash
-npm run build        # type-checks, then builds to dist/
+npm run build        # type-checks, then builds the browser-only version to dist/
 npm run preview      # serves dist/ at http://localhost:4173
 ```
 
@@ -60,23 +72,149 @@ reloading a page such as `/approvals` works.
 
 ### Deploying on Vercel
 
-`vercel.json` holds everything Vercel needs: the Vite framework preset, `npm ci`, `npm run build`, the
-`dist` output folder, and a rewrite of every path to `index.html` so that links and reloads work. Hashed
-files in `/assets` are cached for a year. `.vercelignore` keeps tests, screenshots and local output out
-of the upload.
+`vercel.json` tells Vercel to run `npm ci` and `npm run build:vercel`. That script
+(`build/vercel.mjs`) writes `.vercel/output` in Vercel's
+[Build Output API](https://vercel.com/docs/build-output-api) format, which Vercel deploys as is:
 
-Import the repository in Vercel (or run `vercel --prod` in this folder) with no environment variables.
-The Hobby (free) plan is enough, because the site is static and has no server functions.
+- `static/`: the app, built to use the API on the same site (`VITE_API_BASE_URL=/api`) and to show the
+  shared-data notice (`VITE_SHARED_DEMO=true`).
+- `functions/api.func/`: one Node.js 24 function in the Tokyo region (`hnd1`, next to the database),
+  `server/api.ts` bundled together with `pg` by Rolldown (the bundler that comes with Vite).
+- `config.json`: `/api/*` goes to the function; hashed files in `/assets` are cached for a year; every
+  other path that isn't a file gets `index.html`, so links and reloads work.
+
+`.vercelignore` keeps tests, screenshots and local output out of the upload. The Hobby (free) plan is
+enough: one function, one region, no cron jobs.
+
+The function needs two environment variables, set in Vercel under **Project → Settings → Environment
+Variables** (environment: Production). Vercel only applies them to deployments made after they are saved.
+
+| Name | Value |
+|---|---|
+| `DATABASE_URL` | `postgresql://USER:PASSWORD@HOST:6543/postgres` |
+| `BREVO_API_KEY` | the Brevo API key (it starts with `xkeysib-`), see [Sign-in codes](#sign-in-codes-on-the-live-demo) |
+
+Take the value from the Supabase dashboard: **Connect** → **Shared pooler** (transaction mode, port
+6543), then put the database password in place of `[YOUR-DATABASE-PASSWORD]`. If the password contains
+characters such as `@ : / ? # [ ] % &` or spaces, they must be percent-encoded in the URL (for example
+`@` becomes `%40` and `#` becomes `%23`); a password of letters and numbers needs no change. Anything
+after `?` in the URL is ignored: the API always connects with TLS and checks the server certificate
+against Supabase's root certificate (`server/supabaseCa.ts`). The value is only read by
+`server/store.ts`, and it is never logged or sent to the browser.
+
+Without `DATABASE_URL` (or with a wrong one) the site still loads, and says the demo data can't be
+loaded. `GET /api/health` reports the state without any secrets: `{"ok":true,"database":"reachable"}`,
+or `ok: false` with `database: "not_configured"` or `"unreachable"` and a short error code such as
+`28P01` (wrong password) or `DATABASE_URL_MISSING`.
+
+Without `BREVO_API_KEY` the sign-in page still loads, but **Send code** answers "Sign-in codes can't be
+sent yet: the demo's email service isn't set up", so nobody can get past the email step.
 
 The live demo is the Vercel project `leavedesk`, connected to this repository's `main` branch, so a push
 to `main` deploys again. The public address is https://leavedesk-mu.vercel.app. The longer
 per-deployment addresses Vercel also creates ask for a Vercel login (Vercel's standard deployment
 protection); the public address does not.
 
+### The live demo's database
+
+- **What is stored:** one table, `leavedesk_state`, with a single row holding the whole sample company
+  as one JSON document (about 100 KB) and a version number. The API creates the table on first use and
+  turns on Row Level Security with no policies, so Supabase's public web API can't read it; the API
+  itself connects as the database owner.
+- **How a request works:** the API loads the data, runs the same code as the browser-only version
+  (`src/services/mock/mockBackend.ts`: permissions, validation, notifications), and saves only if
+  something changed. A save only succeeds if nobody else saved in the meantime; otherwise the request
+  runs again on the fresh data, so two people approving at once can't overwrite each other. A warm
+  function keeps a copy and only downloads the data again when its version changed, which keeps
+  database traffic small.
+- **Sign-in:** there are no passwords. The role picked on the sign-in screen is kept per browser tab and
+  sent with each request, so one tab can be the Employee and another the Manager. Anyone can act as any
+  of the three demo people once they have confirmed a work email (next section); that is the point of
+  the demo, and the reason not to enter real information.
+- **Daily reset:** the first request of each day (India time) puts the original sample company back.
+  The demo's dates follow today's date, like the browser-only version. No scheduler is used.
+- **If the database can't be reached** (paused, starting up, a network problem): the pages stay up and
+  say "The demo data can't be reached right now", with **Try again**. Nothing is lost.
+
+### Sign-in codes on the live demo
+
+Before the role cards appear, visitors type a work email and get a 6-digit code by email
+(`server/emailAuth.ts`). The server enforces it: without a confirmed email every API path except
+`/api/health` answers `401 {"code":"email_required"}`, role headers or not.
+
+- **Who can sign in:** any well-formed address that isn't at a common personal or throwaway mailbox
+  (Gmail, Yahoo, Outlook.com/Hotmail/Live, iCloud, Proton, Rediffmail, Zoho Mail, Mailinator and similar;
+  the list is in `src/lib/workEmail.ts`). There is no list of allowed companies, and phone numbers are
+  not offered: sending SMS codes to Indian mobiles isn't free (it needs paid DLT registration).
+- **The code:** 6 random digits, valid for 10 minutes and for one use, 5 tries. Asking again replaces
+  the previous code.
+- **After the code:** the server sets an HttpOnly, Secure, SameSite=Strict cookie
+  (`__Host-leavedesk-email`) holding a random token. It lasts 12 hours; signing out ends it at once.
+  Page scripts can't read it.
+- **Limits:** one code per address per minute and 5 per hour; per network address, 20 code requests an
+  hour and 30 code checks every 10 minutes; and 100 emails a day for LeaveDesk. Over a limit, the page
+  says how long to wait.
+- **Shared email budget:** one free Brevo account (300 emails a day) sends the codes for LeaveDesk,
+  PayrollLite and TeamTalk, so each app keeps to 100 a day (`LIMITS.perDay` in `server/emailAuth.ts`).
+  The three apps then can't run out together, and one app's visitors can't use up another's codes.
+- **What is stored** (three small tables next to `leavedesk_state`, with Row Level Security on):
+  `leavedesk_email_codes` holds a fingerprint of the address and of the code, the number of tries and
+  the times; `leavedesk_email_sessions` a fingerprint of the cookie's token and the times;
+  `leavedesk_rate_limits` counters keyed by fingerprints. The fingerprints are keyed SHA-256 hashes, with
+  a key derived from the Brevo API key, so the addresses can't be read back or matched against a list
+  without it. No email address, code or cookie value is stored or logged. Expired rows are deleted.
+- **Who sends the email:** Brevo (a third-party email service) receives each address and code to
+  deliver them. The email has no links or images.
+- **Sender (demo setup):** the codes are sent from a Gmail address made only for them, through Brevo.
+  Brevo can't authenticate a free address like Gmail, so it replaces the From address with one on its
+  own domain, such as `name@5000001.t-sender-sib.com` (Brevo calls this a temporary measure). The page
+  tells people to check the spam folder. This is good enough for a demo, not for a real product.
+- **Spam folders:** an unfamiliar sender makes spam filtering more likely. If the codes land in spam,
+  or Brevo refuses the Gmail sender, the plan is to switch to a Google Apps Script relay that sends from
+  the Gmail account itself (fully authenticated by Google, 100 recipients a day). The `Mailer` interface
+  in `server/mailer.ts` keeps that a small change. For the long term, authenticate a company domain (or
+  a subdomain such as `demo.example.com`) in Brevo, after which its sender is used without replacement.
+
+#### Setting up Brevo (free plan, no card)
+
+1. Create a free account at https://www.brevo.com. No payment details are needed for the free plan.
+2. Make a new Gmail account used only for these codes. Don't use a personal or work mailbox.
+3. Add it as a sender: **Settings → Senders, Domains, IPs → Senders → Add a sender**, then confirm it
+   from the email Brevo sends to that Gmail inbox. The demo uses the account's first active sender, so
+   keep this the only active one.
+   - A work address whose domain's DMARC policy is `quarantine` or `reject` (as softage.ai's is) is
+     refused with "Your DMARC policy requires your domain to be authenticated", until that domain is
+     authenticated in Brevo with DNS records. A Gmail address is accepted (gmail.com's policy is `none`).
+     Yahoo addresses don't work (yahoo.com's policy is `reject`).
+4. **Settings → Security → Authorized IPs:** deactivate blocking for API keys. Vercel's functions don't
+   have fixed IP addresses, so with blocking on, Brevo refuses the requests.
+5. Create a key: **Settings → SMTP & API → API Keys → Generate API key** (an API key, starting
+   `xkeysib-`; an SMTP key does not work). Brevo suggests one key per integration, so make one for each
+   of the three apps. Copy it once; Brevo doesn't show it again.
+6. In Vercel, add `BREVO_API_KEY` with that value for Production, then redeploy (Vercel only gives
+   new settings to deployments made after they are saved).
+
+New Brevo accounts sometimes need transactional email to be activated before the API sends anything.
+Until then **Send code** says the email service isn't set up, and the function log shows
+`[leavedesk-api] sign-in email not_configured (BREVO_SEND_403_permission_denied)`; Brevo's support
+activates it on request. The log never contains the key, an address or a code.
+
+#### If the Supabase project is paused
+
+Supabase pauses free-plan projects after about a week without database activity. The data is kept,
+but the live demo shows "can't be reached" until the project is resumed:
+
+1. Sign in at https://supabase.com/dashboard and open the organisation and the project.
+2. Click **Resume project** and confirm.
+3. Wait until the project shows as active again (usually a few minutes), then reload the live demo.
+
+No paid plan or keep-alive service is needed. Visits to the demo query the database, which normally
+counts as activity, so a demo that people use regularly shouldn't pause.
+
 ## Features
 
 - **Sign-in (demo):** choose a role on a branded screen. It remembers the last role and returns you to
-  the page you were trying to open.
+  the page you were trying to open. On the live demo, a work-email code comes first.
 - **Dashboards by role:**
   - Employee: progress rings for Casual, Sick and Earned leave, upcoming leave, recent requests with
     status chips, teammates off today.
@@ -152,12 +290,24 @@ src/
     index.ts          Picks the backend: mock by default, HTTP if VITE_API_BASE_URL is set
     errors.ts         ApiError (code, message, fieldErrors)
     mock/             In-browser backend: seed data, localStorage persistence, the same rules
-    http/             REST backend (fetch), ready for a real server
+    http/             REST backend (fetch): the live demo's client, or any server with this contract
   hooks/              useApi / useMutation (loading, errors, refresh after changes)
   context/            Theme, auth (session), directory (employees and teams)
   components/         ui/ (Button, Card, Modal, Drawer, Table, Badge, …), calendar/, charts/,
                       layout/, leave/
   pages/              One file per route; every page except Login and Not found loads lazily
+server/               The live demo's API (Node, runs as one Vercel function)
+  api.ts              Function entry: the handler over Postgres, with the work-email gate
+  handler.ts          Routes, input checks, per-tab demo role, daily reset, error answers;
+                      runs each call through the same code as services/mock
+  emailAuth.ts        Work-email codes, limits and the session cookie
+  mailer.ts           Sends the codes through Brevo's API (fetch, no extra package)
+  http.ts             Request and response helpers
+  store.ts            Postgres storage (one JSON row, optimistic locking, TLS with a pinned CA)
+                      and the sign-in tables
+  memoryStore.ts      The same storage rules in memory, for tests and local checks
+  supabaseCa.ts       Supabase's public root certificate
+build/vercel.mjs      The live demo's build (.vercel/output)
 ```
 
 **Business rules:**
@@ -186,6 +336,9 @@ Recharts is split into its own chunk, so it loads only on pages with charts. The
 
 ## Data and persistence
 
+This section describes the browser-only version (`npm run dev`, `npm run build`). For the live demo,
+see [The live demo's database](#the-live-demos-database).
+
 - **Data:** everything lives in `localStorage` under `leavedesk:db`. That covers employees, teams,
   leave requests, balance adjustments, policy, holidays and notifications.
   - Changes in one tab appear in your other tabs (via the `storage` event).
@@ -209,16 +362,20 @@ and shows a "Not saved" chip in the top bar.
 Set `VITE_API_BASE_URL` (see `.env.example`) and rebuild. `src/services/index.ts` then uses
 `src/services/http/httpBackend.ts` instead of the mock. No page or component changes. The server must
 implement the contract in `src/services/api.ts` and enforce the same rules as `src/lib/leaveRules.ts`.
+`server/handler.ts` is a complete implementation of this contract (the live demo's API).
 
-Requests send JSON with `credentials: 'include'` (cookie sessions). Errors are expected as a non-2xx
-status with this body:
+Requests send JSON with `credentials: 'include'` (cookie sessions: the live demo's work-email cookie),
+plus the demo role of the tab in the `X-LeaveDesk-User` and `X-LeaveDesk-Role` headers (a server with
+real accounts can ignore them). Errors are expected as a non-2xx status with this body:
 
 ```json
 { "code": "validation", "message": "These dates overlap another request.", "fieldErrors": { "from": "…" } }
 ```
 
 `code` is one of `unauthorized`, `forbidden`, `not_found`, `validation`, `conflict`,
-`insufficient_balance` or `server`. A missing or unknown code is inferred from the status:
+`insufficient_balance`, `unavailable` (the server or its database can't be used right now),
+`email_required` (confirm a work email first), `rate_limited` (with `retryAfter` in seconds) or
+`server`. A missing or unknown code is inferred from the status:
 
 | Status | Code |
 |---|---|
@@ -227,9 +384,13 @@ status with this body:
 | 404 | `not_found` |
 | 409 | `conflict` |
 | 400, 422 | `validation` |
+| 429 | `rate_limited` |
+| 502, 503, 504 | `unavailable` |
 | anything else | `server` |
 
-`fieldErrors` show inline under the matching form fields. A network failure becomes `network`.
+`fieldErrors` show inline under the matching form fields. A network failure becomes `network`. For
+`network` and `unavailable`, pages show "The demo data can't be reached right now" with a retry
+button, and a tab that can't check its sign-in shows a full-page message instead of a blank screen.
 
 | Area | Method and path | `LeaveDeskApi` call |
 |---|---|---|
@@ -237,6 +398,10 @@ status with this body:
 | | `GET /auth/session` (401 = signed out) | `auth.getSession()` |
 | | `POST /auth/session` `{ role }` | `auth.signIn(role)` |
 | | `DELETE /auth/session` | `auth.signOut()` |
+| Work email (live demo) | `GET /auth/email` | `emailVerification.status()` |
+| | `POST /auth/email/code` `{ email }` | `emailVerification.sendCode(email)` |
+| | `POST /auth/email/verify` `{ email, code }` (sets the cookie) | `emailVerification.verify(email, code)` |
+| | `DELETE /auth/email` | `emailVerification.forget()` |
 | Directory | `GET /employees`, `GET /teams` | `directory.listEmployees()`, `directory.listTeams()` |
 | Leave | `GET /me/leaves` | `leaves.listMine()` |
 | | `GET /leaves/:id` | `leaves.get(id)` |
@@ -276,31 +441,58 @@ With the HTTP backend:
 - `subscribe` is a no-op. Screens refresh on navigation, and the bell and approvals badge poll every
   30 seconds. Add server push (SSE or WebSocket) by calling the listener in `subscribe`.
 - `demo.reset` is refused, and the "Reset demo data" menu item is hidden.
+- The sign-in is kept per tab in `sessionStorage` (`leavedesk:http-session`), with the last choice in
+  `localStorage` for new tabs. Signing out clears both.
+- With `VITE_SHARED_DEMO=true`, the sign-in page asks for a work email and a code first
+  (`emailVerification`), and signing out also forgets this browser's confirmation.
+- With `VITE_SHARED_DEMO=true`, the shared-data notice is shown on the sign-in page, as a banner on every
+  page (it can be hidden per tab), and under the leave reason and attachment fields.
 
 ## Tests
 
 ```bash
-npm run lint         # oxlint with the React rules, 0 warnings allowed
-npm run typecheck    # tsc
-npm test             # Vitest: 43 unit tests for the rules, balances, reports, CSV and the mock backend
+npm run lint         # oxlint with the React rules on src/, server/ and build/, 0 warnings allowed
+npm run typecheck    # tsc: the app, the configs and the server
+npm test             # Vitest: 86 unit tests: rules, balances, reports, CSV, the mock backend, the API,
+                     # the work-email check and the Brevo mailer
 npm run build        # the e2e, a11y and screenshot scripts run against dist/, so build first
 npm run test:e2e     # 133 checks in headless Chrome: every role and page, two tabs, phone layout
 npm run test:a11y    # axe-core on 24 pages and open states × light/dark × desktop/phone, plus keyboard checks
+npm run build:vercel # the live demo's build into .vercel/output (no database needed to build)
+npm run test:shared  # 93 checks of that build in headless Chrome, with the API on an in-memory store
 npm run test:all     # all of the above in order
 npm run screenshots  # 56 images in docs/screenshots (14 pages × desktop/phone × light/dark)
 ```
 
+None of these need a database or an email account, and none sends an email. The API tests
+(`server/handler.test.ts`) run the real API handler over an in-memory store with the same locking rules
+as Postgres: sign-in by role, apply and approve across roles, field errors, malformed requests, the
+daily reset, two requests saving at once, the version check that avoids downloading unchanged data,
+and the "database unavailable" and "not configured" answers. `server/emailAuth.test.ts` checks the
+work-email gate with a mailer that keeps the codes: every data path refused without it, codes used
+once, 5 tries, expiry, every limit, nothing but fingerprints stored, and sign-out. `server/mailer.test.ts`
+checks the Brevo requests and error answers against a fake `fetch`. `npm run test:shared` serves
+`.vercel/output` with the same routes as Vercel and checks the email step (personal addresses refused,
+a wrong and a right code, the cookie, reloads, a second tab, sign-out, a confirmation that runs out),
+the shared-data notice at phone, tablet and desktop widths, two tabs with two roles on one copy of the
+data, and the "can't be reached" screens when the database is down, with axe-core on the new screens.
+
 Against the deployed site:
 
 ```bash
-BASE_URL=https://leavedesk-mu.vercel.app npm run test:e2e    # the same 133 checks, live
 BASE_URL=https://leavedesk-mu.vercel.app npm run test:live   # smoke check at today's real date
 ```
 
 The live smoke check uses the real clock. It signs in with each role card, reloads deep links, then
-applies for leave as the Employee and approves it as the Manager. Both live runs use fresh browser
-profiles, and the demo data lives in each profile's `localStorage`, so they change nothing for other
-visitors.
+applies for leave as the Employee and approves it as the Manager. On the live demo that request is
+written to the shared data, which other visitors see until the next daily reset.
+
+On the live demo the email step can't be automated (the code arrives in a real inbox). Run the check
+with `LEAVEDESK_EMAIL=you@company.com`: it asks for a code and waits for you to type it in the terminal.
+It sends one email and creates one sign-in.
+
+`npm run test:e2e` only runs against the browser-only build: it pins the clock to 1 Dec 2026 and
+expects each browser profile to have its own copy of the data, which isn't true on the live demo.
 
 `npm run screenshots -- --quick` takes desktop light only, and `--only=<name>` limits it to matching
 pages. `npm run test:a11y -- --only=<name>` does the same for the audit.

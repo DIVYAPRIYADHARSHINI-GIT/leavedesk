@@ -356,6 +356,8 @@ export function createMockBackend(options: MockBackendOptions = {}): LeaveDeskAp
     get persistent() {
       return storage.persistent;
     },
+    // Each browser has its own copy; the shared demo server reports shared data via the HTTP backend.
+    shared: false,
 
     subscribe(listener) {
       listeners.add(listener);

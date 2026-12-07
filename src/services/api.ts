@@ -153,6 +153,35 @@ export interface AuthApi {
   signOut(): Promise<void>;
 }
 
+/** This browser's work-email confirmation (shared demo only). */
+export interface EmailStatus {
+  verified: boolean;
+  /** When the confirmation runs out (ISO date-time), or null when not confirmed. */
+  expiresAt: string | null;
+}
+
+export interface CodeSent {
+  sent: true;
+  /** The code works until this time (ISO date-time). */
+  expiresAt: string;
+  /** Another code can be requested after this time (ISO date-time). */
+  resendAfter: string;
+  expiresInSeconds: number;
+  resendInSeconds: number;
+}
+
+/**
+ * The shared demo's work-email check: a 6-digit code is emailed to a work address, and typing it
+ * confirms this browser (an HttpOnly cookie set by the server). The browser-only demo doesn't have it.
+ */
+export interface EmailVerificationApi {
+  status(): Promise<EmailStatus>;
+  sendCode(email: string): Promise<CodeSent>;
+  verify(email: string, code: string): Promise<EmailStatus>;
+  /** Forgets this browser's confirmation (and signs out of the demo role). */
+  forget(): Promise<void>;
+}
+
 export interface DirectoryApi {
   listEmployees(): Promise<Employee[]>;
   listTeams(): Promise<Team[]>;
@@ -224,7 +253,14 @@ export interface LeaveDeskApi {
   readonly mode: 'mock' | 'http';
   /** False when the mock backend could not reach localStorage and keeps data in memory only. */
   readonly persistent: boolean;
+  /**
+   * True when everyone using this site sees and changes the same data (the shared demo on a server).
+   * The UI then shows a "shared demo data" notice.
+   */
+  readonly shared: boolean;
   auth: AuthApi;
+  /** Present only where a work email must be confirmed before choosing a role (the shared demo). */
+  emailVerification?: EmailVerificationApi;
   directory: DirectoryApi;
   leaves: LeavesApi;
   approvals: ApprovalsApi;

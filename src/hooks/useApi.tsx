@@ -24,15 +24,19 @@ interface DataContextValue {
 
 const DataContext = createContext<DataContextValue>({ version: 0, invalidate: () => {} });
 
-let unauthorizedHandler: (() => void) | null = null;
+type EndedCode = 'unauthorized' | 'email_required';
+let unauthorizedHandler: ((code: EndedCode) => void) | null = null;
 
-/** Registered by the auth provider: called when any request reports the session has ended. */
-export function setUnauthorizedHandler(handler: (() => void) | null): void {
+/**
+ * Registered by the auth provider: called when any request reports the session has ended
+ * (`unauthorized`), or that the shared demo's work-email confirmation has (`email_required`).
+ */
+export function setUnauthorizedHandler(handler: ((code: EndedCode) => void) | null): void {
   unauthorizedHandler = handler;
 }
 
 function reportError(error: unknown): void {
-  if (isApiError(error) && error.code === 'unauthorized') unauthorizedHandler?.();
+  if (isApiError(error) && (error.code === 'unauthorized' || error.code === 'email_required')) unauthorizedHandler?.(error.code);
 }
 
 export function DataProvider({ children }: { children: ReactNode }) {

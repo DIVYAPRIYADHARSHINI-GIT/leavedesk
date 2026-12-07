@@ -3,10 +3,12 @@
 // identical on every run. Any console error or uncaught exception fails the run.
 //
 //   npm run build && npm run test:e2e
-//   BASE_URL=https://leavedesk-mu.vercel.app npm run test:e2e   (the same checks against a deployed site)
+//   BASE_URL=https://… npm run test:e2e   (the same checks against a deployed browser-only build)
 //
 // Every check runs in a fresh browser profile, and the demo data lives in that profile's localStorage,
-// so a run against a deployed site changes nothing for real visitors.
+// so a run against a browser-only deployment changes nothing for real visitors. The live demo is not
+// browser-only: its data is shared on a server, so this script refuses to run against it (see
+// `npm run test:live` and `npm run test:shared` instead).
 
 import puppeteer from 'puppeteer-core';
 import { createReporter, findChrome, pinClock, sleep, startServer } from './lib/harness.mjs';
@@ -133,6 +135,15 @@ async function main() {
   }
   // With BASE_URL set, test that site instead of serving the local dist/ folder.
   const remote = process.env.BASE_URL?.replace(/\/+$/, '');
+  if (remote) {
+    // A shared-demo deployment answers /api/health with JSON; a browser-only one serves the app page.
+    const health = await fetch(`${remote}/api/health`).then((res) => res.text()).catch(() => '');
+    if (health.trimStart().startsWith('{')) {
+      console.error(`${remote} is the shared demo (it has an API). These checks would change the data every visitor sees and they`);
+      console.error('expect a pinned date, so they only run against the browser-only build. Use `npm run test:live` there instead.');
+      process.exit(1);
+    }
+  }
   const { server, base } = remote ? { server: null, base: remote } : await startServer(4329);
   if (remote) console.log(`Testing the deployed site at ${base}`);
   const browser = await puppeteer.launch({ executablePath: chrome, headless: true, args: ['--no-sandbox'] });
