@@ -300,13 +300,15 @@ export function createHandler({ store, now = () => new Date(), log = (line) => c
     const method = (req.method ?? 'GET').toUpperCase();
 
     if (path === '/health' && (method === 'GET' || method === 'HEAD')) {
-      // For people checking the deployment: is the database configured and reachable? No secrets.
+      // For people checking the deployment: is the database configured and reachable, and which
+      // email service sends the sign-in codes? No secrets, and no email is sent. `ok` is the database.
+      const email = emailAuth ? emailAuth.emailStatus() : {};
       try {
         await store.ping();
-        send(res, 200, { ok: true, database: 'reachable' });
+        send(res, 200, { ok: true, database: 'reachable', ...email });
       } catch (error) {
         if (!(error instanceof DatabaseUnavailableError)) throw error;
-        send(res, 503, { ok: false, database: error.reason, code: error.detail ?? null });
+        send(res, 503, { ok: false, database: error.reason, code: error.detail ?? null, ...email });
       }
       return;
     }

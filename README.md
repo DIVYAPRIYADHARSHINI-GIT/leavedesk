@@ -86,13 +86,18 @@ reloading a page such as `/approvals` works.
 `.vercelignore` keeps tests, screenshots and local output out of the upload. The Hobby (free) plan is
 enough: one function, one region, no cron jobs.
 
-The function needs two environment variables, set in Vercel under **Project → Settings → Environment
-Variables** (environment: Production). Vercel only applies them to deployments made after they are saved.
+The function needs three environment variables, set in Vercel under **Project → Settings → Environment
+Variables** (environment: Production, marked Sensitive). Vercel only applies them to deployments made
+after they are saved.
 
 | Name | Value |
 |---|---|
 | `DATABASE_URL` | `postgresql://USER:PASSWORD@HOST:6543/postgres` |
-| `BREVO_API_KEY` | the Brevo API key (it starts with `xkeysib-`), see [Sign-in codes](#sign-in-codes-on-the-live-demo) |
+| `MAIL_RELAY_URL` | the sign-in code relay's web app address, ending in `/exec`, see [Setting up the relay](#setting-up-the-relay-free-no-card) |
+| `MAIL_RELAY_SECRET` | the relay's `SECRET_LEAVEDESK` script property (64 characters) |
+
+`BREVO_API_KEY` is optional: it is only used when both relay settings are missing (see
+[Brevo, the fallback](#brevo-the-fallback)).
 
 Take the value from the Supabase dashboard: **Connect** → **Shared pooler** (transaction mode, port
 6543), then put the database password in place of `[YOUR-DATABASE-PASSWORD]`. If the password contains
@@ -103,12 +108,16 @@ against Supabase's root certificate (`server/supabaseCa.ts`). The value is only 
 `server/store.ts`, and it is never logged or sent to the browser.
 
 Without `DATABASE_URL` (or with a wrong one) the site still loads, and says the demo data can't be
-loaded. `GET /api/health` reports the state without any secrets: `{"ok":true,"database":"reachable"}`,
-or `ok: false` with `database: "not_configured"` or `"unreachable"` and a short error code such as
-`28P01` (wrong password) or `DATABASE_URL_MISSING`.
+loaded. `GET /api/health` reports the state without any secrets and without sending an email:
+`{"ok":true,"database":"reachable","email":"relay"}`. A database problem gives `ok: false` with
+`database: "not_configured"` or `"unreachable"` and a short error code such as `28P01` (wrong password)
+or `DATABASE_URL_MISSING`. `email` names the service that sends the codes (`relay` or `brevo`), or is
+`"not_configured"` with an `emailCode` such as `MAIL_RELAY_SECRET_MISSING`, `MAIL_RELAY_URL_DEV` (the
+test address was copied instead of the `/exec` one) or `MAIL_RELAY_NOT_SET`. It only checks that the
+settings look right; whether Google accepts them shows on the first **Send code**.
 
-Without `BREVO_API_KEY` the sign-in page still loads, but **Send code** answers "Sign-in codes can't be
-sent yet: the demo's email service isn't set up", so nobody can get past the email step.
+Without the email settings the sign-in page still loads, but **Send code** answers "Sign-in codes can't
+be sent yet: the demo's email service isn't set up", so nobody can get past the email step.
 
 The live demo is the Vercel project `leavedesk`, connected to this repository's `main` branch, so a push
 to `main` deploys again. The public address is https://leavedesk-mu.vercel.app. The longer
@@ -152,52 +161,90 @@ Before the role cards appear, visitors type a work email and get a 6-digit code 
   (`__Host-leavedesk-email`) holding a random token. It lasts 12 hours; signing out ends it at once.
   Page scripts can't read it.
 - **Limits:** one code per address per minute and 5 per hour; per network address, 20 code requests an
-  hour and 30 code checks every 10 minutes; and 100 emails a day for LeaveDesk. Over a limit, the page
-  says how long to wait.
-- **Shared email budget:** one free Brevo account (300 emails a day) sends the codes for LeaveDesk,
-  PayrollLite and TeamTalk, so each app keeps to 100 a day (`LIMITS.perDay` in `server/emailAuth.ts`).
-  The three apps then can't run out together, and one app's visitors can't use up another's codes.
+  hour and 30 code checks every 10 minutes; and 30 emails a day for LeaveDesk (the day starts at
+  midnight India time). Over a limit, the page says how long to wait. Failed sends count toward the
+  hourly and daily limits too; only the one-minute wait is lifted, so a visitor can try again at once.
+- **Shared email budget:** Apps Script lets the relay's Gmail account email 100 recipients a day. The
+  relay is meant to be shared by LeaveDesk, PayrollLite and TeamTalk at 30 a day each, which leaves 10
+  for tests. The limit is in two places that must agree: `LIMITS.perDay` in `server/emailAuth.ts`, and
+  `dailyLimit` in the relay script (the unit tests check this). The three apps then can't run out
+  together, and one app's visitors can't use up another's codes.
 - **What is stored** (three small tables next to `leavedesk_state`, with Row Level Security on):
   `leavedesk_email_codes` holds a fingerprint of the address and of the code, the number of tries and
   the times; `leavedesk_email_sessions` a fingerprint of the cookie's token and the times;
   `leavedesk_rate_limits` counters keyed by fingerprints. The fingerprints are keyed SHA-256 hashes, with
-  a key derived from the Brevo API key, so the addresses can't be read back or matched against a list
-  without it. No email address, code or cookie value is stored or logged. Expired rows are deleted.
-- **Who sends the email:** Brevo (a third-party email service) receives each address and code to
-  deliver them. The email has no links or images.
-- **Sender (demo setup):** the codes are sent from a Gmail address made only for them, through Brevo.
-  Brevo can't authenticate a free address like Gmail, so it replaces the From address with one on its
-  own domain, such as `name@5000001.t-sender-sib.com` (Brevo calls this a temporary measure). The page
-  tells people to check the spam folder. This is good enough for a demo, not for a real product.
-- **Spam folders:** an unfamiliar sender makes spam filtering more likely. If the codes land in spam,
-  or Brevo refuses the Gmail sender, the plan is to switch to a Google Apps Script relay that sends from
-  the Gmail account itself (fully authenticated by Google, 100 recipients a day). The `Mailer` interface
-  in `server/mailer.ts` keeps that a small change. For the long term, authenticate a company domain (or
-  a subdomain such as `demo.example.com`) in Brevo, after which its sender is used without replacement.
+  a key derived from the email service's secret (the relay secret), so the addresses can't be read back
+  or matched against a list without it. No email address, code or cookie value is stored or logged.
+  Expired rows are deleted. A new secret starts the fingerprints afresh: unused codes stop working and
+  the hourly limits restart (the daily count doesn't).
+- **Who sends the email:** a small Google Apps Script web app, `apps-script/code-relay.gs`, running in a
+  Gmail account made only for these codes. The API sends it the address and the code over HTTPS with a
+  shared secret, and the script emails the code from that account, so Google sends and signs it as the
+  Gmail address and nothing rewrites the From address. The script checks the secret, accepts one
+  address and one 6-digit code at a time, and only ever sends this one fixed email, so even with the
+  secret nobody can use it to send anything else. The script itself doesn't store or log addresses or
+  codes. Google (as the email provider) handles each address and code to deliver them and may keep its
+  own records of sent mail, so keep the Gmail account private. The email has no links or images.
+- **Spam folders:** the page tells people to check the spam folder. A Gmail sender that only sends
+  sign-in codes is better than the earlier setup through Brevo, which replaced the From address with one
+  of its own, but this is still a demo setup and not a product's email: some company mail systems may
+  still file it as spam or hold it. For the long term, send from an authenticated company domain.
 
-#### Setting up Brevo (free plan, no card)
+#### Setting up the relay (free, no card)
 
-1. Create a free account at https://www.brevo.com. No payment details are needed for the free plan.
-2. Make a new Gmail account used only for these codes. Don't use a personal or work mailbox.
-3. Add it as a sender: **Settings → Senders, Domains, IPs → Senders → Add a sender**, then confirm it
-   from the email Brevo sends to that Gmail inbox. The demo uses the account's first active sender, so
-   keep this the only active one.
-   - A work address whose domain's DMARC policy is `quarantine` or `reject` (as softage.ai's is) is
-     refused with "Your DMARC policy requires your domain to be authenticated", until that domain is
-     authenticated in Brevo with DNS records. A Gmail address is accepted (gmail.com's policy is `none`).
-     Yahoo addresses don't work (yahoo.com's policy is `reject`).
-4. **Settings → Security → Authorized IPs:** deactivate blocking for API keys. Vercel's functions don't
-   have fixed IP addresses, so with blocking on, Brevo refuses the requests.
-5. Create a key: **Settings → SMTP & API → API Keys → Generate API key** (an API key, starting
-   `xkeysib-`; an SMTP key does not work). Brevo suggests one key per integration, so make one for each
-   of the three apps. Copy it once; Brevo doesn't show it again.
-6. In Vercel, add `BREVO_API_KEY` with that value for Production, then redeploy (Vercel only gives
-   new settings to deployments made after they are saved).
+Use a Gmail account made only for these codes, not a personal or work mailbox. Do this in a private
+window signed in to that account only: Apps Script doesn't work well when several Google accounts are
+signed in at once.
 
-New Brevo accounts sometimes need transactional email to be activated before the API sends anything.
-Until then **Send code** says the email service isn't set up, and the function log shows
-`[leavedesk-api] sign-in email not_configured (BREVO_SEND_403_permission_denied)`; Brevo's support
-activates it on request. The log never contains the key, an address or a code.
+1. Open https://script.google.com and choose **New project**. Name it, for example, `Sign-in code relay`.
+2. Replace everything in `Code.gs` with the contents of `apps-script/code-relay.gs`, and save.
+3. Choose `setUp` in the function menu and click **Run**. Google asks for permission to send email as
+   the account; because the script is your own and not published, it shows "Google hasn't verified this
+   app": choose **Advanced → Go to … (unsafe) → Allow**. `setUp` creates the secret (it never replaces
+   an existing one).
+4. Optional delivery test: put your own address between the quotes of `const TEST_TO = '';` (or leave it
+   empty to email the Gmail account itself), save, and run `sendTestCode`. It sends one sample code
+   (123456). Empty `TEST_TO` again afterwards.
+5. **Deploy → New deployment → Web app**, with **Execute as: Me** and **Who has access: Anyone**. Copy
+   the **Web app URL**, which ends in `/exec`. (The test URL that ends in `/dev` only works for you,
+   signed in.) Opening it in a browser shows `{"ok":true,"service":"sign-in code relay"}`.
+6. **Project Settings → Script Properties:** copy the value of `SECRET_LEAVEDESK`.
+7. In Vercel, add `MAIL_RELAY_URL` (step 5) and `MAIL_RELAY_SECRET` (step 6) for Production, marked
+   Sensitive, then redeploy (Vercel only gives new settings to deployments made after they are saved).
+   Never paste them into a file, a commit or a chat.
+8. Check `GET /api/health` shows `"email":"relay"`, then send yourself one code from the sign-in page.
+
+Changing the script later: edit it, then **Deploy → Manage deployments → Edit → Version: New version →
+Deploy**. That keeps the same `/exec` address. A brand-new deployment gets a new address, which would
+then need updating in Vercel.
+
+To use the relay for another app, add an entry next to `leavedesk` in the script's `APPS` list (its own
+id, name and daily limit), run `setUp` again for its secret, and deploy a new version.
+
+What the function log says when a code can't be sent (it never contains a setting, an address or a
+code):
+
+| Log line (`[leavedesk-api] sign-in email …`) | Meaning |
+|---|---|
+| `not_configured (RELAY_bad_secret)` | `MAIL_RELAY_SECRET` doesn't match the script's `SECRET_LEAVEDESK` |
+| `not_configured (RELAY_not_set_up)` | `setUp` hasn't been run in the script |
+| `not_configured (RELAY_HTTP_404)` | the `/exec` address is wrong, or that deployment was archived |
+| `not_configured (RELAY_SIGN_IN_PAGE)` | the deployment's access isn't **Anyone** |
+| `not_configured (RELAY_NOT_JSON)` | the address answers with a web page instead of the script's answer |
+| `daily_limit (RELAY_daily_limit)` or `(RELAY_quota)` | today's emails are used up (this app's 30, or the account's 100) |
+| `rejected (RELAY_bad_address)` | Gmail refused the address |
+| `unavailable (RELAY_TIMEOUT)`, `(RELAY_send_failed)` | Google was slow or failed; trying again later usually works |
+
+#### Brevo, the fallback
+
+The demo first sent the codes through Brevo's free plan (300 emails a day) with a Gmail sender. Brevo
+can't authenticate a free address, so it replaced the From address with one on its own domain (such as
+`name@5000001.t-sender-sib.com`), and the codes didn't reach some company inboxes. That code is kept:
+the API uses Brevo only when both relay settings are missing and `BREVO_API_KEY` is set (an API key from
+**Settings → SMTP & API → API Keys & MCP**, not an SMTP key). Brevo only accepts a sender on a domain
+whose DMARC policy is `quarantine` or `reject` after that domain is authenticated in Brevo with DNS
+records. With Brevo, the log shows codes such as `BREVO_SENDERS_401_unauthorized` (the key isn't
+accepted) or `BREVO_SEND_403_permission_denied` (transactional email not activated yet).
 
 #### If the Supabase project is paused
 
@@ -301,12 +348,15 @@ server/               The live demo's API (Node, runs as one Vercel function)
   handler.ts          Routes, input checks, per-tab demo role, daily reset, error answers;
                       runs each call through the same code as services/mock
   emailAuth.ts        Work-email codes, limits and the session cookie
-  mailer.ts           Sends the codes through Brevo's API (fetch, no extra package)
+  mailer.ts           Sends the codes through the Apps Script relay, or Brevo as a fallback
+                      (fetch, no extra package)
   http.ts             Request and response helpers
   store.ts            Postgres storage (one JSON row, optimistic locking, TLS with a pinned CA)
                       and the sign-in tables
   memoryStore.ts      The same storage rules in memory, for tests and local checks
   supabaseCa.ts       Supabase's public root certificate
+apps-script/
+  code-relay.gs       The sign-in code relay, pasted into Google Apps Script (not deployed by Vercel)
 build/vercel.mjs      The live demo's build (.vercel/output)
 ```
 
@@ -453,8 +503,8 @@ With the HTTP backend:
 ```bash
 npm run lint         # oxlint with the React rules on src/, server/ and build/, 0 warnings allowed
 npm run typecheck    # tsc: the app, the configs and the server
-npm test             # Vitest: 86 unit tests: rules, balances, reports, CSV, the mock backend, the API,
-                     # the work-email check and the Brevo mailer
+npm test             # Vitest: 107 unit tests: rules, balances, reports, CSV, the mock backend, the API,
+                     # the work-email check, the mailers and the relay script
 npm run build        # the e2e, a11y and screenshot scripts run against dist/, so build first
 npm run test:e2e     # 133 checks in headless Chrome: every role and page, two tabs, phone layout
 npm run test:a11y    # axe-core on 24 pages and open states × light/dark × desktop/phone, plus keyboard checks
@@ -471,7 +521,11 @@ daily reset, two requests saving at once, the version check that avoids download
 and the "database unavailable" and "not configured" answers. `server/emailAuth.test.ts` checks the
 work-email gate with a mailer that keeps the codes: every data path refused without it, codes used
 once, 5 tries, expiry, every limit, nothing but fingerprints stored, and sign-out. `server/mailer.test.ts`
-checks the Brevo requests and error answers against a fake `fetch`. `npm run test:shared` serves
+checks the relay and Brevo requests, their error answers and which service the settings choose, against
+a fake `fetch`. `server/codeRelay.test.ts` runs `apps-script/code-relay.gs` itself with Google's
+services replaced by fakes (the secret, one address, the 6-digit code, the daily limits), and sends
+through it from the relay mailer via a stand-in for `script.google.com` that answers with the same kind
+of redirect Google uses. `npm run test:shared` serves
 `.vercel/output` with the same routes as Vercel and checks the email step (personal addresses refused,
 a wrong and a right code, the cookie, reloads, a second tab, sign-out, a confirmation that runs out),
 the shared-data notice at phone, tablet and desktop widths, two tabs with two roles on one copy of the

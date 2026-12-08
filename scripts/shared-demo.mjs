@@ -68,7 +68,8 @@ async function fill(page, selector, value) {
 }
 
 // The same handler source as the Vercel function, over memory instead of Postgres (the function's own
-// entry would connect to DATABASE_URL and Brevo). Its clock is the same pinned date as the browsers'.
+// entry would connect to DATABASE_URL and the email service). Its clock is the same pinned date as the
+// browsers'.
 const runner = await createRunner();
 const store = runner.createMemoryStore();
 const authStore = runner.createMemoryAuthStore();

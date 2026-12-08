@@ -177,7 +177,7 @@ export function checkWorkEmail(raw: string): EmailCheck {
   return { ok: true, email };
 }
 
-/** The address with most of the name hidden, for showing it back: "divya@softage.ai" -> "d•••a@softage.ai". */
+/** The address with most of the name hidden, for showing it back: "kavya@company.example" -> "k•••a@company.example". */
 export function maskEmail(email: string): string {
   const at = email.lastIndexOf('@');
   if (at <= 0) return '•••';

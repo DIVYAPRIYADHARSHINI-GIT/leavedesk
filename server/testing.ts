@@ -15,6 +15,8 @@ export function createCapturingMailer(): Mailer & { sent: CodeEmail[]; last(to: 
   const sent: CodeEmail[] = [];
   return {
     configured: true,
+    // Shown as "email":"capture" by /api/health in the local checks.
+    service: 'capture',
     sent,
     async send(email) {
       sent.push({ ...email });

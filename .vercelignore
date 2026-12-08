@@ -5,6 +5,8 @@ dist
 dist-shared
 docs
 scripts
+# The sign-in code relay runs in Google Apps Script, not on Vercel.
+apps-script
 BUG_LOG.md
 *.log
 .env

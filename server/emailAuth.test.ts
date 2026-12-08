@@ -1,5 +1,5 @@
 // The shared demo's work-email gate, over HTTP, with the real handler, the in-memory stores and a
-// mailer that keeps the codes instead of sending them. No network, no database, no Brevo account.
+// mailer that keeps the codes instead of sending them. No network, no database, no email account.
 
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { DEMO_USERS } from '../src/services/mock/seed';
 import { CODE_MAX_ATTEMPTS, CODE_TTL_MS, LIMITS, RESEND_AFTER_MS, SESSION_TTL_MS, createEmailAuth } from './emailAuth';
 import { createHandler } from './handler';
-import { MailerError, type CodeEmail, type Mailer } from './mailer';
+import { chooseMailer, MailerError, type CodeEmail, type Mailer } from './mailer';
 import { createMemoryAuthStore, createMemoryStore, type MemoryAuthStore } from './memoryStore';
 
 const START = new Date('2026-12-01T10:28:00Z');
@@ -21,13 +21,17 @@ afterEach(async () => {
 interface Options {
   mailer?: Mailer;
   codes?: string[];
+  /** Share one auth store between two starts (e.g. before and after the email secret changes). */
+  auth?: MemoryAuthStore;
+  /** The email service's secret, which keys the fingerprints. */
+  secret?: string;
 }
 
 async function start(options: Options = {}) {
   let now = START;
   const sent: CodeEmail[] = [];
   const log: string[] = [];
-  const auth: MemoryAuthStore = createMemoryAuthStore();
+  const auth: MemoryAuthStore = options.auth ?? createMemoryAuthStore();
   const mailer: Mailer = options.mailer ?? {
     configured: true,
     async send(email) {
@@ -41,6 +45,7 @@ async function start(options: Options = {}) {
     now: () => now,
     log: (line) => log.push(line),
     generateCode: codes.length ? () => codes.shift() ?? '000000' : undefined,
+    secret: options.secret,
   });
   const server = createServer(createHandler({ store: createMemoryStore(), now: () => now, log: (line) => log.push(line), emailAuth }));
   servers.push(server);
@@ -247,7 +252,7 @@ describe('work-email gate', () => {
     expect((await call('POST', '/auth/email/code', { body: { email: 'other@brightline.example' }, ip: '198.51.100.9' })).status).toBe(200);
   });
 
-  it('stops at the daily email budget: 100 a day, this app’s share of Brevo’s free 300', async () => {
+  it('stops at the daily email budget: 30 a day, this app’s share of the relay’s 100', async () => {
     const { call, sent } = await start();
     let last = 200;
     for (let i = 0; i < LIMITS.perDay + 1; i += 1) {
@@ -256,8 +261,71 @@ describe('work-email gate', () => {
     }
     expect(sent).toHaveLength(LIMITS.perDay);
     expect(last).toBe(429);
-    // Three apps share one free Brevo account of 300 a day.
-    expect(LIMITS.perDay * 3).toBeLessThanOrEqual(300);
+    // Three apps share the relay's Gmail account: 100 emails a day.
+    expect(LIMITS.perDay).toBe(30);
+    expect(LIMITS.perDay * 3).toBeLessThanOrEqual(100);
+  });
+
+  it('says the day’s emails are used up when the email service’s own daily limit is reached', async () => {
+    const usedUp = await start({
+      mailer: {
+        configured: true,
+        send: async () => {
+          throw new MailerError('daily_limit', 'RELAY_daily_limit');
+        },
+      },
+    });
+    const answer = await usedUp.call('POST', '/auth/email/code', { body: { email: EMAIL } });
+    expect(answer.status).toBe(429);
+    expect(answer.body).toMatchObject({ code: 'rate_limited', message: expect.stringMatching(/all the sign-in emails it can today/) });
+    // Until midnight in India: START is 15:58 IST, so 8 h 2 min.
+    expect(answer.body?.retryAfter).toBe(8 * 3600 + 2 * 60);
+    expect(answer.retryAfter).toBe(String(8 * 3600 + 2 * 60));
+    expect(usedUp.log).toEqual(['[leavedesk-api] sign-in email daily_limit (RELAY_daily_limit)']);
+    expect(usedUp.auth.sizes().challenges).toBe(0);
+  });
+
+  it('starts the fingerprints afresh with a new email secret: old codes stop working, the daily count stays', async () => {
+    const auth = createMemoryAuthStore();
+    const before = await start({ auth, secret: 'secret-of-the-old-email-service', codes: ['111111'] });
+    expect((await before.call('POST', '/auth/email/code', { body: { email: EMAIL } })).status).toBe(200);
+    const after = await start({ auth, secret: 'secret-of-the-new-email-service', codes: ['222222'] });
+    // The code sent before the change matches nothing any more.
+    const old = await after.call('POST', '/auth/email/verify', { body: { email: EMAIL, code: '111111' } });
+    expect(old.status).toBe(422);
+    expect(old.body).toMatchObject({ fieldErrors: { code: expect.stringMatching(/isn.t valid any more/) } });
+    // The one-minute wait for this address starts again, so a new code can be sent at once.
+    expect((await after.call('POST', '/auth/email/code', { body: { email: EMAIL } })).status).toBe(200);
+    expect((await after.call('POST', '/auth/email/verify', { body: { email: EMAIL, code: '222222' } })).status).toBe(200);
+    // The daily count is one counter for the app, whatever the secret.
+    const limits = (JSON.parse(auth.dump()) as { limits: Array<[string, { count: number }]> }).limits;
+    expect(limits.find(([key]) => key === 'send:day')?.[1].count).toBe(2);
+  });
+
+  it('says on /api/health which email service is set up, without sending or showing any setting', async () => {
+    const fetchCalls: string[] = [];
+    const noFetch = (async (input: string | URL | Request) => {
+      fetchCalls.push(String(input));
+      throw new Error('the health check must not send anything');
+    }) as typeof fetch;
+    const relayUrl = 'https://script.google.com/macros/s/fake-deployment-for-health/exec';
+    const relaySecret = 'f'.repeat(64);
+    const relay = await start({ mailer: chooseMailer({ MAIL_RELAY_URL: relayUrl, MAIL_RELAY_SECRET: relaySecret }, { fetch: noFetch }).mailer });
+    const health = await relay.call('GET', '/health');
+    expect(health.status).toBe(200);
+    expect(health.body).toEqual({ ok: true, database: 'reachable', email: 'relay' });
+
+    const halfSet = await start({ mailer: chooseMailer({ MAIL_RELAY_URL: relayUrl, BREVO_API_KEY: 'k'.repeat(20) }, { fetch: noFetch }).mailer });
+    const missing = await halfSet.call('GET', '/health');
+    expect(missing.body).toEqual({ ok: true, database: 'reachable', email: 'not_configured', emailCode: 'MAIL_RELAY_SECRET_MISSING' });
+
+    const brevo = await start({ mailer: chooseMailer({ BREVO_API_KEY: 'k'.repeat(20) }, { fetch: noFetch }).mailer });
+    expect((await brevo.call('GET', '/health')).body).toEqual({ ok: true, database: 'reachable', email: 'brevo' });
+
+    const text = JSON.stringify([health.body, missing.body]);
+    expect(text).not.toContain('fake-deployment-for-health');
+    expect(text).not.toContain(relaySecret);
+    expect(fetchCalls).toEqual([]);
   });
 
   it('limits code checks per network', async () => {

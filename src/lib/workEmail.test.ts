@@ -50,7 +50,7 @@ describe('work email check', () => {
   });
 
   it('shortens an address for showing it back', () => {
-    expect(maskEmail('divya@softage.ai')).toBe('d•••a@softage.ai');
+    expect(maskEmail('kavya@company.example')).toBe('k•••a@company.example');
     expect(maskEmail('al@company.com')).toBe('a•••@company.com');
     expect(maskEmail('x@company.com')).toBe('x•••@company.com');
     expect(normalizeEmail(' A@B.COM ')).toBe('a@b.com');

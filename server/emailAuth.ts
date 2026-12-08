@@ -1,5 +1,6 @@
 // Work-email check for the shared demo: before choosing a demo role, a visitor proves they can read
-// a work mailbox by typing a 6-digit code that is emailed to it (through Brevo, see mailer.ts).
+// a work mailbox by typing a 6-digit code that is emailed to it (by the Google Apps Script relay, or
+// by Brevo as a fallback; see mailer.ts).
 //
 //   POST   /auth/email/code    { email }        sends a code (work addresses only)
 //   POST   /auth/email/verify  { email, code }  checks it; on success sets the session cookie
@@ -11,14 +12,15 @@
 //
 // What is stored (Postgres in production, see store.ts): keyed SHA-256 fingerprints of the address,
 // of the network address, of the code and of the cookie's random token, plus counts and times. Never
-// the address, the code or the cookie itself. The fingerprints are keyed with a secret derived from
-// the Brevo key, so they can't be matched against a list of addresses without it. A code lasts 10
-// minutes and allows 5 tries; a confirmed browser stays signed in for 12 hours (signing out ends it
-// sooner). Expired rows are deleted the next time the demo is used.
+// the address, the code or the cookie itself. The fingerprints are keyed with a key derived from the
+// email service's secret (the relay secret, or the Brevo key), so they can't be matched against a
+// list of addresses without it. A code lasts 10 minutes and allows 5 tries; a confirmed browser stays
+// signed in for 12 hours (signing out ends it sooner). Expired rows are deleted the next time the demo
+// is used.
 //
-// Limits: one code per address per minute, 5 per address per hour, 20 per IP address per hour, 100
-// per day for this app, 30 code checks per IP per 10 minutes. The daily 100 is this app's share of
-// one free Brevo account (300 a day), which LeaveDesk shares with PayrollLite and TeamTalk.
+// Limits: one code per address per minute, 5 per address per hour, 20 per IP address per hour, 30
+// per day for this app, 30 code checks per IP per 10 minutes. The daily 30 is this app's share of
+// the relay's Gmail account (100 emails a day), meant to be shared with PayrollLite and TeamTalk.
 
 import { createHash, createHmac, randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
@@ -44,10 +46,12 @@ export const LIMITS = {
   /** Code checks from one IP address per 10 minutes. */
   verifyPerIp10Min: 30,
   /**
-   * Codes sent per day by this app (India time). One free Brevo account allows 300 a day, shared by
-   * LeaveDesk, PayrollLite and TeamTalk, so each app keeps to 100 and the three can't run out together.
+   * Codes sent per day by this app (India time). Apps Script lets the relay's Gmail account email 100
+   * recipients a day, meant to be shared by LeaveDesk, PayrollLite and TeamTalk: 30 each, which leaves
+   * 10 for tests, and the three can't run out together. The relay script (apps-script/code-relay.gs)
+   * has the same daily limit for this app.
    */
-  perDay: 100,
+  perDay: 30,
 } as const;
 
 /** `__Host-`: only accepted over HTTPS, for this exact host and path "/", never from a subdomain. */
@@ -68,6 +72,7 @@ function sameHash(a: string, b: string): boolean {
 
 const NOT_CONFIGURED_MESSAGE =
   'Sign-in codes can’t be sent yet: the demo’s email service isn’t set up. Please try again later.';
+const DAILY_LIMIT_MESSAGE = 'The demo has sent all the sign-in emails it can today. Please try again tomorrow.';
 
 function emailRequired(): HttpError {
   return new HttpError(401, 'email_required', 'Confirm your work email to use the shared demo.');
@@ -94,7 +99,10 @@ export interface EmailAuthOptions {
   generateCode?: () => string;
   /**
    * Key material for the fingerprints of addresses, network addresses and codes. The live demo passes
-   * the Brevo API key, so no extra setting is needed; only a derived HMAC key is used, never the key.
+   * the email service's secret (the relay secret, or the Brevo key; see chooseMailer), so no extra
+   * setting is needed; only a derived HMAC key is used, never the secret itself. A new secret starts
+   * the fingerprints afresh: unused codes stop working and the per-address and per-network limits
+   * restart (the daily count doesn't).
    */
   secret?: string;
 }
@@ -156,9 +164,7 @@ export function createEmailAuth({ store, mailer, now, log, generateCode, secret 
     const perIp = await store.hit(`send:ip:${ip}`, at, new Date(at.getTime() + HOUR));
     if (perIp.count > LIMITS.perIpHour) throw rateLimited('Too many codes requested from this network. Try again later.', perIp.resetAt, at);
     const perDay = await store.hit('send:day', at, nextIndiaMidnight(at));
-    if (perDay.count > LIMITS.perDay) {
-      throw rateLimited('The demo has sent all the sign-in emails it can today. Please try again tomorrow.', perDay.resetAt, at);
-    }
+    if (perDay.count > LIMITS.perDay) throw rateLimited(DAILY_LIMIT_MESSAGE, perDay.resetAt, at);
 
     const code = newCode();
     const expiresAt = new Date(at.getTime() + CODE_TTL_MS);
@@ -171,9 +177,11 @@ export function createEmailAuth({ store, mailer, now, log, generateCode, secret 
       // A failed send shouldn't make the visitor wait a minute before trying again.
       await store.clearLimit(gapKey);
       if (!(error instanceof MailerError)) throw error;
-      // The short code only: no address, key or code.
+      // The short code only: no address, secret or code.
       log(`[leavedesk-api] sign-in email ${error.reason} (${error.detail})`);
       if (error.reason === 'not_configured') throw new HttpError(503, 'unavailable', NOT_CONFIGURED_MESSAGE);
+      // The email service's own allowance for today is used up (e.g. the Gmail account's 100).
+      if (error.reason === 'daily_limit') throw rateLimited(DAILY_LIMIT_MESSAGE, nextIndiaMidnight(at), at);
       if (error.reason === 'busy') {
         throw new HttpError(429, 'rate_limited', 'The email service is busy. Please try again in a few minutes.', { retryAfter: 300 });
       }
@@ -269,6 +277,12 @@ export function createEmailAuth({ store, mailer, now, log, generateCode, secret 
     /** Throws 401 email_required unless this browser has confirmed a work email. */
     async require(req: IncomingMessage): Promise<void> {
       if (!(await currentSession(req))) throw emailRequired();
+    },
+
+    /** Which email service sends the codes, for /api/health: a short code if none is set up, never a setting. */
+    emailStatus(): { email: string; emailCode?: string } {
+      if (mailer.configured) return { email: mailer.service ?? 'configured' };
+      return { email: 'not_configured', emailCode: mailer.problem ?? 'EMAIL_NOT_CONFIGURED' };
     },
   };
 }
