@@ -164,11 +164,12 @@ Before the role cards appear, visitors type a work email and get a 6-digit code 
   hour and 30 code checks every 10 minutes; and 30 emails a day for LeaveDesk (the day starts at
   midnight India time). Over a limit, the page says how long to wait. Failed sends count toward the
   hourly and daily limits too; only the one-minute wait is lifted, so a visitor can try again at once.
-- **Shared email budget:** Apps Script lets the relay's Gmail account email 100 recipients a day. The
-  relay is meant to be shared by LeaveDesk, PayrollLite and TeamTalk at 30 a day each, which leaves 10
-  for tests. The limit is in two places that must agree: `LIMITS.perDay` in `server/emailAuth.ts`, and
-  `dailyLimit` in the relay script (the unit tests check this). The three apps then can't run out
-  together, and one app's visitors can't use up another's codes.
+- **Shared email budget:** Apps Script lets a Gmail account email 100 recipients a day (a Google
+  Workspace account 1,500). The relay is meant to be shared by LeaveDesk, PayrollLite and TeamTalk at 30
+  a day each, which fits a Gmail account and leaves 10 for tests. The limit is in two places that must
+  agree: `LIMITS.perDay` in `server/emailAuth.ts`, and `dailyLimit` in the relay script (the unit tests
+  check this). The three apps then can't run out together, and one app's visitors can't use up
+  another's codes.
 - **What is stored** (three small tables next to `leavedesk_state`, with Row Level Security on):
   `leavedesk_email_codes` holds a fingerprint of the address and of the code, the number of tries and
   the times; `leavedesk_email_sessions` a fingerprint of the cookie's token and the times;
@@ -178,23 +179,38 @@ Before the role cards appear, visitors type a work email and get a 6-digit code 
   Expired rows are deleted. A new secret starts the fingerprints afresh: unused codes stop working and
   the hourly limits restart (the daily count doesn't).
 - **Who sends the email:** a small Google Apps Script web app, `apps-script/code-relay.gs`, running in a
-  Gmail account made only for these codes. The API sends it the address and the code over HTTPS with a
-  shared secret, and the script emails the code from that account, so Google sends and signs it as the
-  Gmail address and nothing rewrites the From address. The script checks the secret, accepts one
-  address and one 6-digit code at a time, and only ever sends this one fixed email, so even with the
-  secret nobody can use it to send anything else. The script itself doesn't store or log addresses or
-  codes. Google (as the email provider) handles each address and code to deliver them and may keep its
-  own records of sent mail, so keep the Gmail account private. The email has no links or images.
-- **Spam folders:** the page tells people to check the spam folder. A Gmail sender that only sends
-  sign-in codes is better than the earlier setup through Brevo, which replaced the From address with one
+  Google account: a Gmail account made only for these codes is recommended (see
+  [Which Google account](#which-google-account)). The API sends it the address and the code over HTTPS
+  with a shared secret, and the script emails the code from that account, so Google sends and signs it
+  as that account's address and nothing rewrites the From address. The script checks the secret,
+  accepts one address and one 6-digit code at a time, and only ever sends this one fixed email, so even
+  with the secret nobody can use it to send anything else. The script itself doesn't store or log
+  addresses or codes. Google (as the email provider) handles each address and code to deliver them and
+  may keep its own records of sent mail, so keep that account private. The email has no links or images.
+- **Spam folders:** the page tells people to check the spam folder. A sender that Google signs as its
+  own address is better than the earlier setup through Brevo, which replaced the From address with one
   of its own, but this is still a demo setup and not a product's email: some company mail systems may
   still file it as spam or hold it. For the long term, send from an authenticated company domain.
 
+#### Which Google account
+
+The relay sends every code from the address of the Google account it runs in, so use a Gmail account
+made only for these codes, not a personal or work mailbox.
+
+A company (Google Workspace) account also works, with three differences:
+
+- Every code then comes from that work address, and replies go to its inbox, so ask the company first.
+- The company's admin may not allow web apps open to **Anyone**. Then **Anyone** is missing from the
+  access list, and the relay can't be used from that account.
+- Its web app address looks like `https://script.google.com/a/macros/<domain>/s/…/exec`. If a private
+  window that isn't signed in to Google gets a sign-in page there, try the same address without
+  `/a/macros/<domain>` (`https://script.google.com/macros/s/…/exec`), and use the one that shows the
+  relay's answer.
+
 #### Setting up the relay (free, no card)
 
-Use a Gmail account made only for these codes, not a personal or work mailbox. Do this in a private
-window signed in to that account only: Apps Script doesn't work well when several Google accounts are
-signed in at once.
+Use the account chosen above. Do this in a private window signed in to that account only: Apps Script
+doesn't work well when several Google accounts are signed in at once.
 
 1. Open https://script.google.com and choose **New project**. Name it, for example, `Sign-in code relay`.
 2. Replace everything in `Code.gs` with the contents of `apps-script/code-relay.gs`, and save.
@@ -203,20 +219,25 @@ signed in at once.
    app": choose **Advanced → Go to … (unsafe) → Allow**. `setUp` creates the secret (it never replaces
    an existing one).
 4. Optional delivery test: put your own address between the quotes of `const TEST_TO = '';` (or leave it
-   empty to email the Gmail account itself), save, and run `sendTestCode`. It sends one sample code
+   empty to email the account itself), save, and run `sendTestCode`. It sends one sample code
    (123456). Empty `TEST_TO` again afterwards.
-5. **Deploy → New deployment → Web app**, with **Execute as: Me** and **Who has access: Anyone**. Copy
-   the **Web app URL**, which ends in `/exec`. (The test URL that ends in `/dev` only works for you,
-   signed in.) Opening it in a browser shows `{"ok":true,"service":"sign-in code relay"}`.
+5. **Deploy → New deployment → Web app**, with **Execute as: Me** and **Who has access: Anyone**. It must
+   be exactly **Anyone**: with "Anyone with Google account" or "Only myself", Google refuses the API's
+   requests (the log shows `RELAY_HTTP_401`), because the API isn't signed in to Google. Copy the **Web
+   app URL**, which ends in `/exec`. (The test URL that ends in `/dev` only works for you, signed in.)
+   Then open it in a private window that isn't signed in to Google: it should show
+   `{"ok":true,"service":"sign-in code relay"}`. A sign-in page means the access isn't **Anyone**. A
+   window signed in to the account shows the answer whatever the access is, so it doesn't prove this.
 6. **Project Settings → Script Properties:** copy the value of `SECRET_LEAVEDESK`.
 7. In Vercel, add `MAIL_RELAY_URL` (step 5) and `MAIL_RELAY_SECRET` (step 6) for Production, marked
    Sensitive, then redeploy (Vercel only gives new settings to deployments made after they are saved).
    Never paste them into a file, a commit or a chat.
 8. Check `GET /api/health` shows `"email":"relay"`, then send yourself one code from the sign-in page.
 
-Changing the script later: edit it, then **Deploy → Manage deployments → Edit → Version: New version →
-Deploy**. That keeps the same `/exec` address. A brand-new deployment gets a new address, which would
-then need updating in Vercel.
+Changing the script or its access later: **Deploy → Manage deployments**, select the deployment, click
+the pencil (Edit), change what's needed (for example **Who has access**), set **Version: New version**,
+then **Deploy**. That keeps the same `/exec` address. A brand-new deployment gets a new address, which
+would then need updating in Vercel.
 
 To use the relay for another app, add an entry next to `leavedesk` in the script's `APPS` list (its own
 id, name and daily limit), run `setUp` again for its secret, and deploy a new version.
@@ -228,11 +249,12 @@ code):
 |---|---|
 | `not_configured (RELAY_bad_secret)` | `MAIL_RELAY_SECRET` doesn't match the script's `SECRET_LEAVEDESK` |
 | `not_configured (RELAY_not_set_up)` | `setUp` hasn't been run in the script |
+| `not_configured (RELAY_HTTP_401)` | **Who has access** isn't **Anyone** (for example "Anyone with Google account"): Google refuses requests that aren't signed in |
 | `not_configured (RELAY_HTTP_404)` | the `/exec` address is wrong, or that deployment was archived |
-| `not_configured (RELAY_SIGN_IN_PAGE)` | the deployment's access isn't **Anyone** |
+| `not_configured (RELAY_SIGN_IN_PAGE)` | Google answered with its sign-in page: the access isn't **Anyone**, or (a company account) the address needs `/a/macros/<domain>` removed |
 | `not_configured (RELAY_NOT_JSON)` | the address answers with a web page instead of the script's answer |
-| `daily_limit (RELAY_daily_limit)` or `(RELAY_quota)` | today's emails are used up (this app's 30, or the account's 100) |
-| `rejected (RELAY_bad_address)` | Gmail refused the address |
+| `daily_limit (RELAY_daily_limit)` or `(RELAY_quota)` | today's emails are used up (this app's 30, or the account's daily allowance) |
+| `rejected (RELAY_bad_address)` | Google refused the address |
 | `unavailable (RELAY_TIMEOUT)`, `(RELAY_send_failed)` | Google was slow or failed; trying again later usually works |
 
 #### Brevo, the fallback
