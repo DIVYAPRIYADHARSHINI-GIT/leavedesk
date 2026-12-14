@@ -7,6 +7,13 @@ docs
 scripts
 # The sign-in code relay runs in Google Apps Script, not on Vercel.
 apps-script
+# Recruitment preview is run explicitly on localhost, never as a Vercel web app.
+recruitment.html
+recruitment-ui
+server/recruitment
+server/recruitment-preview
+build/recruitment-preview.mjs
+.ld-hr
 BUG_LOG.md
 *.log
 .env

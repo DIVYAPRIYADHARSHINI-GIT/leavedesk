@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Outlet, useLocation } from 'react-router';
-import { CloudOff } from 'lucide-react';
+import { BriefcaseBusiness, CloudOff } from 'lucide-react';
 import { useSession } from '../../context/AuthContext';
 import { DirectoryProvider } from '../../context/DirectoryContext';
 import { useApi } from '../../hooks/useApi';
@@ -86,6 +86,16 @@ export function AppLayout() {
                   <CloudOff className="size-3.5" aria-hidden="true" />
                   Not saved
                 </span>
+              )}
+              {import.meta.env.DEV && import.meta.env.MODE === 'recruitment-local' && (
+                <a
+                  href="/recruitment.html"
+                  className="inline-flex h-10 items-center justify-center gap-2 rounded-lg px-2 text-sm font-medium text-ink-muted hover:bg-surface-2 hover:text-ink sm:px-3"
+                  aria-label="Open the HR / Recruitment sandbox (separate sign-in)"
+                >
+                  <BriefcaseBusiness className="size-4" aria-hidden="true" />
+                  <span className="hidden lg:inline">Recruitment</span>
+                </a>
               )}
               <RoleSwitcher />
               <ThemeToggle className="hidden sm:grid" />

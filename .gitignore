@@ -10,3 +10,5 @@ dist-shared
 !.env.example
 # Created by the Vercel CLI when the folder is linked to a project, and by `npm run build:vercel`
 .vercel
+# The recruitment runner's owned Unix socket, disposable test databases and local build output
+.ld-hr/

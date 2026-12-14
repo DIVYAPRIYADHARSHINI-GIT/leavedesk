@@ -40,6 +40,13 @@ npm run dev          # http://localhost:5173
 No environment variables are needed locally. Leaving `VITE_API_BASE_URL` unset keeps the built-in demo
 data in your browser.
 
+### Local HR / Recruitment preview
+
+`npm run dev:recruitment` starts a separate localhost-only sandbox with interviews, an HR calendar,
+simulated invitations and reminders, and simulated first-verified-login alerts. It uses a dedicated
+local PostgreSQL database and fictional accounts. No live authentication, email or calendar service
+is used. See the [setup, permissions and test guide](docs/recruitment-local.md).
+
 ### Demo logins
 
 There are no usernames or passwords. On the sign-in screen, click one of the three role cards (on the

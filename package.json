@@ -9,11 +9,14 @@
   },
   "scripts": {
     "dev": "vite",
+    "dev:recruitment": "node scripts/recruitment.mjs",
+    "build:recruitment-preview": "node build/recruitment-preview.mjs",
+    "start:recruitment-preview": "node .ld-hr/hosted-preview/server.mjs",
     "build": "tsc -b && vite build",
     "build:vercel": "node build/vercel.mjs",
     "preview": "vite preview --port 4173",
     "typecheck": "tsc -b --noEmit",
-    "lint": "oxlint src server build --react-plugin --deny-warnings",
+    "lint": "oxlint src server build recruitment-ui --react-plugin --deny-warnings",
     "test": "vitest run",
     "test:watch": "vitest",
     "test:e2e": "node scripts/e2e.mjs",
@@ -21,6 +24,8 @@
     "screenshots": "node scripts/screenshots.mjs",
     "test:live": "node scripts/live-smoke.mjs",
     "test:shared": "node scripts/shared-demo.mjs",
+    "test:recruitment": "node --experimental-strip-types --test recruitment-ui/recruitment.test.mjs && node scripts/recruitment-test.mjs",
+    "test:recruitment-preview": "npm run build:recruitment-preview && node scripts/recruitment-hosted-test.mjs",
     "test:all": "npm run lint && npm run typecheck && npm run test && npm run build && npm run test:e2e && npm run test:a11y && npm run build:vercel && npm run test:shared"
   },
   "dependencies": {
